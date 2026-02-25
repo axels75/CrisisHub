@@ -124,6 +124,32 @@ const T = {
     coAdminAdded:'Co-animateur ajouté',
     coAdminRemoved:'Co-animateur retiré',
     coAdminHint:'Les co-animateurs peuvent animer cette session depuis leur propre compte.',
+    deleteRoom:'Supprimer le salon',
+    confirmDeleteRoom:'Supprimer ce salon ? Cette action est irréversible.',
+    roomDeleted:'Salon supprimé',
+    preTeams:'Équipes pré-créées',
+    preTeamsHint:'Créez des équipes en amont et affectez des joueurs par email.',
+    addPreTeam:'+ Ajouter une équipe',
+    preTeamName:'Nom de l\'équipe',
+    preTeamEmails:'Emails des joueurs (un par ligne)',
+    preTeamEmailsPlaceholder:'joueur1@email.com\njoueur2@email.com',
+    saveTeam:'Enregistrer',
+    deleteTeam:'Supprimer',
+    teamSaved:'Équipe enregistrée',
+    teamDeleted:'Équipe supprimée',
+    downloadParticipantsTemplate:'Template participants Excel',
+    importParticipants:'Importer liste participants',
+    importParticipantsHint:'Colonnes attendues : Team, Email, Name',
+    participantsImported:'Participants importés',
+    joinTeam:'Rejoindre une équipe',
+    chooseTeam:'Choisissez votre équipe',
+    noAvailableTeams:'Aucune équipe disponible',
+    joinTeamBtn:'Rejoindre',
+    autoAssigned:'Affecté automatiquement à l\'équipe',
+    emailForJoin:'Votre email (pour être affecté automatiquement)',
+    emailOptional:'Optionnel — si votre email a été pré-enregistré',
+    preAssignedMembers:'membres pré-enregistrés',
+    teamFull:'Équipe complète',
   },
   en: {
     appTitle:'CrisisHub', appSubtitle:'Cyber crisis simulator',
@@ -216,6 +242,32 @@ const T = {
     coAdminAdded:'Co-facilitator added',
     coAdminRemoved:'Co-facilitator removed',
     coAdminHint:'Co-facilitators can run this session from their own account.',
+    deleteRoom:'Delete room',
+    confirmDeleteRoom:'Delete this room? This action is irreversible.',
+    roomDeleted:'Room deleted',
+    preTeams:'Pre-created teams',
+    preTeamsHint:'Create teams in advance and assign players by email.',
+    addPreTeam:'+ Add a team',
+    preTeamName:'Team name',
+    preTeamEmails:'Player emails (one per line)',
+    preTeamEmailsPlaceholder:'player1@email.com\nplayer2@email.com',
+    saveTeam:'Save',
+    deleteTeam:'Delete',
+    teamSaved:'Team saved',
+    teamDeleted:'Team deleted',
+    downloadParticipantsTemplate:'Participants Excel template',
+    importParticipants:'Import participants list',
+    importParticipantsHint:'Expected columns: Team, Email, Name',
+    participantsImported:'Participants imported',
+    joinTeam:'Join a team',
+    chooseTeam:'Choose your team',
+    noAvailableTeams:'No teams available',
+    joinTeamBtn:'Join',
+    autoAssigned:'Auto-assigned to team',
+    emailForJoin:'Your email (for automatic assignment)',
+    emailOptional:'Optional — if your email was pre-registered',
+    preAssignedMembers:'pre-registered members',
+    teamFull:'Team full',
   }
 };
 function t(k){ return (T[STATE.lang]&&T[STATE.lang][k])||k; }
@@ -833,7 +885,7 @@ function doLogin(email,pw){
   showToast(t('successLoggedIn'),'success');
   renderFull();
 }
-function doGuestJoin(code,teamName,roomPw){
+function doGuestJoin(code,teamName,roomPw,playerEmail){
   const room=STATE.rooms.find(r=>r.inviteCode===code.trim().toUpperCase());
   if(!room){showToast(t('errorRoomCode'),'error');return;}
   // Check room password if set
@@ -842,17 +894,57 @@ function doGuestJoin(code,teamName,roomPw){
       showToast(t('errorRoomPassword'),'error');return;
     }
   }
-  const gname=teamName.trim()||'Invité';
-  STATE.currentUser={email:null,name:gname,role:'player',roomId:room.id};
+  if(!room.teams) room.teams=[];
+  if(!room.preTeams) room.preTeams=[];
+  const email=(playerEmail||'').trim().toLowerCase();
+  const preTeams=room.preTeams;
+  let autoAssigned=false;
+  let targetPreTeamIdx=-1;
+  let finalTeamName=teamName.trim()||'Invité';
+
+  // 1. Auto-affectation par email
+  if(email){
+    const ptIdx=preTeams.findIndex(pt=>(pt.emails||[]).some(e=>e.toLowerCase()===email));
+    if(ptIdx>=0){
+      finalTeamName=preTeams[ptIdx].name;
+      targetPreTeamIdx=ptIdx;
+      autoAssigned=true;
+    }
+  }
+
+  // 2. Rejoindre une équipe pré-créée choisie (si nom fourni et match)
+  if(!autoAssigned && teamName.trim()){
+    const ptIdx=preTeams.findIndex(pt=>pt.name.toLowerCase()===teamName.trim().toLowerCase());
+    if(ptIdx>=0){
+      finalTeamName=preTeams[ptIdx].name;
+      targetPreTeamIdx=ptIdx;
+    }
+  }
+
+  const gname=email?`${finalTeamName} (${email})`:finalTeamName;
+  const displayName=finalTeamName||(email||'Invité');
+
+  STATE.currentUser={email:email||null,name:displayName,role:'player',roomId:room.id};
   STATE.activeRoomId=room.id;
   STATE.screen='player';
   // Load existing posts for this room
   loadPosts();
-  if(!room.teams) room.teams=[];
-  const ti=room.teams.length+1, ri=STATE.rooms.indexOf(room)+1;
-  room.teams.push({name:gname,code:genTeamCode(ri,ti),joinedAt:Date.now(),members:1});
+
+  const ri=STATE.rooms.indexOf(room)+1;
+  const ti=room.teams.length+1;
+  const teamEntry={
+    name:displayName,
+    code:targetPreTeamIdx>=0?preTeams[targetPreTeamIdx].code:genTeamCode(ri,ti),
+    joinedAt:Date.now(),
+    members:1,
+    preTeamIdx:targetPreTeamIdx>=0?targetPreTeamIdx:undefined,
+    autoAssigned,
+    emails:email?[email]:[],
+  };
+  room.teams.push(teamEntry);
   saveState();
-  showToast(`Bienvenue, ${gname}!`,'success');
+  const msg=autoAssigned?`${t('autoAssigned')} "${displayName}" !`:`Bienvenue, ${displayName}!`;
+  showToast(msg,'success');
   renderFull();
 }
 function doLogout(){
@@ -892,6 +984,14 @@ function doBackToRooms(){
   STATE.simulation.elapsed=0;
   STATE.activeRoomId=null;
   saveState(); renderFull();
+}
+function doDeleteRoom(id){
+  if(!confirm(t('confirmDeleteRoom'))) return;
+  STATE.rooms=STATE.rooms.filter(r=>r.id!==id);
+  if(STATE.activeRoomId===id){ STATE.activeRoomId=null; STATE.screen='admin'; }
+  saveState();
+  showToast(t('roomDeleted'),'success');
+  renderFull();
 }
 function doCopyCode(code){
   navigator.clipboard.writeText(code).then(()=>showToast(t('successCopied'),'success'));
@@ -1069,7 +1169,126 @@ function downloadTemplate(){
   XLSX.writeFile(wb,'CrisisHub_Template.xlsx');
 }
 
-// ─── MAIN RENDER ─────────────────────────────────────────────
+// ─── PRÉ-ÉQUIPES ─────────────────────────────────────────────
+function openAddPreTeamForm(){
+  const el=document.getElementById('add-preteam-form');
+  if(el) el.classList.remove('hidden');
+}
+function closeAddPreTeamForm(){
+  const el=document.getElementById('add-preteam-form');
+  if(el) el.classList.add('hidden');
+  const n=document.getElementById('pt-name'); if(n) n.value='';
+  const e=document.getElementById('pt-emails'); if(e) e.value='';
+}
+function openEditPreTeamForm(idx){
+  document.querySelectorAll('[id^="edit-preteam-"]').forEach(el=>el.classList.add('hidden'));
+  const el=document.getElementById('edit-preteam-'+idx);
+  if(el) el.classList.remove('hidden');
+}
+function closeEditPreTeamForm(idx){
+  const el=document.getElementById('edit-preteam-'+idx);
+  if(el) el.classList.add('hidden');
+}
+function doCreatePreTeam(){
+  const room=getRoom(); if(!room) return;
+  const nameEl=document.getElementById('pt-name');
+  const emailsEl=document.getElementById('pt-emails');
+  const name=(nameEl?.value||'').trim();
+  if(!name){ showToast('Nom d\'équipe requis','error'); return; }
+  const emails=(emailsEl?.value||'').split('\n').map(e=>e.trim()).filter(e=>e);
+  if(!room.preTeams) room.preTeams=[];
+  const ri=STATE.rooms.indexOf(room)+1;
+  const ti=room.preTeams.length+1;
+  room.preTeams.push({
+    name, emails,
+    code:'TEAM-'+String(ri).padStart(2,'0')+String(ti).padStart(2,'0'),
+    createdAt:Date.now(),
+  });
+  saveState();
+  showToast(t('teamSaved'),'success');
+  closeAddPreTeamForm();
+  setAdminTab('teams');
+}
+function doSavePreTeam(idx){
+  const room=getRoom(); if(!room||!room.preTeams) return;
+  const name=(document.getElementById('pt-edit-name-'+idx)?.value||'').trim();
+  if(!name){ showToast('Nom d\'équipe requis','error'); return; }
+  const emails=(document.getElementById('pt-edit-emails-'+idx)?.value||'').split('\n').map(e=>e.trim()).filter(e=>e);
+  room.preTeams[idx].name=name;
+  room.preTeams[idx].emails=emails;
+  saveState();
+  showToast(t('teamSaved'),'success');
+  closeEditPreTeamForm(idx);
+  setAdminTab('teams');
+}
+function doDeletePreTeam(idx){
+  if(!confirm(t('teamDeleted')+'?')) return;
+  const room=getRoom(); if(!room||!room.preTeams) return;
+  room.preTeams.splice(idx,1);
+  saveState();
+  showToast(t('teamDeleted'),'success');
+  setAdminTab('teams');
+}
+
+// Télécharger template Excel participants
+function downloadParticipantsTemplate(){
+  const ws=XLSX.utils.aoa_to_sheet([
+    ['Team','Email','Name'],
+    ['Équipe Rouge','alice@example.com','Alice Martin'],
+    ['Équipe Rouge','bob@example.com','Bob Dupont'],
+    ['Équipe Bleue','charlie@example.com','Charlie Durand'],
+    ['Équipe Bleue','diana@example.com','Diana Leclerc'],
+    ['Équipe Verte','eve@example.com','Eve Bernard'],
+  ]);
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,ws,'Participants');
+  XLSX.writeFile(wb,'CrisisHub_Participants_Template.xlsx');
+}
+
+// Importer liste participants depuis Excel
+function handleParticipantsFile(event){
+  const file=event.target.files[0]; if(!file) return;
+  const room=getRoom(); if(!room) return;
+  const reader=new FileReader();
+  reader.onload=e=>{
+    try{
+      const wb=XLSX.read(e.target.result,{type:'array'});
+      const ws=wb.Sheets[wb.SheetNames[0]];
+      const rows=XLSX.utils.sheet_to_json(ws,{header:1});
+      if(rows.length<2){ showToast('Fichier vide ou invalide','error'); return; }
+      // Détecter colonnes Team, Email, Name (case-insensitive)
+      const headers=rows[0].map(h=>(h||'').toString().toLowerCase().trim());
+      const teamCol=headers.findIndex(h=>h.includes('team')||h.includes('équipe'));
+      const emailCol=headers.findIndex(h=>h.includes('email')||h.includes('mail'));
+      const nameCol=headers.findIndex(h=>h.includes('name')||h.includes('nom')||h.includes('prénom'));
+      if(teamCol<0){ showToast('Colonne Team/Équipe introuvable','error'); return; }
+      if(!room.preTeams) room.preTeams=[];
+      const ri=STATE.rooms.indexOf(room)+1;
+      let count=0;
+      for(let i=1;i<rows.length;i++){
+        const row=rows[i]; if(!row||row.length===0) continue;
+        const teamName=(row[teamCol]||'').toString().trim(); if(!teamName) continue;
+        const email=emailCol>=0?(row[emailCol]||'').toString().trim():'';
+        const memberName=nameCol>=0?(row[nameCol]||'').toString().trim():email||'Joueur';
+        // Trouver ou créer l'équipe pré-créée
+        let pt=room.preTeams.find(p=>p.name.toLowerCase()===teamName.toLowerCase());
+        if(!pt){
+          const ti=room.preTeams.length+1;
+          pt={name:teamName,emails:[],code:'TEAM-'+String(ri).padStart(2,'0')+String(ti).padStart(2,'0'),createdAt:Date.now()};
+          room.preTeams.push(pt);
+        }
+        if(email&&!pt.emails.includes(email)) pt.emails.push(email);
+        count++;
+      }
+      saveState();
+      showToast(`${t('participantsImported')} : ${count} entrées`,'success');
+      setAdminTab('teams');
+    }catch(err){
+      showToast('Erreur lecture fichier : '+err.message,'error');
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
 function renderFull(){
   const app=document.getElementById('app'); if(!app) return;
   if(STATE.screen==='auth'){
@@ -1124,10 +1343,29 @@ function renderAuthPage(){
       <p class="text-sm text-gray-500 bg-blue-50 rounded-xl p-3">${t('guestHint')}</p>
       <div><label class="block text-xs font-semibold text-gray-600 mb-1">${t('roomCode')}</label>
         <input id="guest-code" type="text" placeholder="ROOM-001" autocomplete="off"
-          class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500"/></div>
-      <div><label class="block text-xs font-semibold text-gray-600 mb-1">${t('teamName')}</label>
+          class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          oninput="onGuestCodeInput(this.value)"/></div>
+      <!-- Sélection équipe ou nom libre -->
+      <div id="guest-team-section">
+        <label class="block text-xs font-semibold text-gray-600 mb-1">${t('teamName')}</label>
         <input id="guest-team" type="text" placeholder="Équipe Alpha" autocomplete="off"
           class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"/></div>
+      <!-- Section équipes disponibles (affichée dynamiquement) -->
+      <div id="guest-preteams-section" class="hidden space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-gray-600 mb-1">📧 ${t('emailForJoin')}</label>
+          <p class="text-xs text-gray-400 mb-1">${t('emailOptional')}</p>
+          <input id="guest-email" type="email" placeholder="votre@email.com" autocomplete="email"
+            class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            oninput="onGuestEmailInput(this.value)"/>
+        </div>
+        <div id="guest-team-choice">
+          <label class="block text-xs font-semibold text-gray-600 mb-2">👥 ${t('chooseTeam')}</label>
+          <div id="guest-preteam-list" class="space-y-2"></div>
+        </div>
+        <input type="hidden" id="guest-selected-team" value=""/>
+        <input id="guest-team" type="hidden" value=""/>
+      </div>
       <div><label class="block text-xs font-semibold text-gray-600 mb-1">${t('roomPassword')} <span class="text-gray-300 font-normal">(${t('roomPasswordPlaceholder')})</span></label>
         <input id="guest-pw" type="password" placeholder="••••••" autocomplete="off"
           class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"/></div>
@@ -1193,9 +1431,91 @@ function submitLogin(){
 function submitGuest(){
   doGuestJoin(
     (document.getElementById('guest-code')||{}).value||'',
-    (document.getElementById('guest-team')||{}).value||'',
-    (document.getElementById('guest-pw')||{}).value||''
+    (document.getElementById('guest-team')||{}).value||
+    (document.getElementById('guest-selected-team')||{}).value||'',
+    (document.getElementById('guest-pw')||{}).value||'',
+    (document.getElementById('guest-email')||{}).value||''
   );
+}
+
+// Réaction à la saisie du code salon dans le formulaire guest
+function onGuestCodeInput(code){
+  const room=STATE.rooms.find(r=>r.inviteCode===code.trim().toUpperCase());
+  const preTeamsSection=document.getElementById('guest-preteams-section');
+  const teamSection=document.getElementById('guest-team-section');
+  if(room&&(room.preTeams||[]).length>0){
+    if(preTeamsSection) preTeamsSection.classList.remove('hidden');
+    if(teamSection) teamSection.classList.add('hidden');
+    renderGuestPreTeamList(room, '');
+  } else {
+    if(preTeamsSection) preTeamsSection.classList.add('hidden');
+    if(teamSection) teamSection.classList.remove('hidden');
+  }
+}
+
+// Réaction à la saisie de l'email (tentative d'auto-affectation)
+function onGuestEmailInput(email){
+  const codeEl=document.getElementById('guest-code');
+  const code=(codeEl?.value||'').trim().toUpperCase();
+  const room=STATE.rooms.find(r=>r.inviteCode===code);
+  if(!room) return;
+  renderGuestPreTeamList(room, email.trim().toLowerCase());
+}
+
+function renderGuestPreTeamList(room, email){
+  const listEl=document.getElementById('guest-preteam-list');
+  if(!listEl) return;
+  const preTeams=room.preTeams||[];
+  // Auto-affecter si email trouvé
+  let autoMatch=null;
+  if(email){
+    autoMatch=preTeams.find(pt=>(pt.emails||[]).some(e=>e.toLowerCase()===email));
+  }
+  if(autoMatch){
+    // Auto-assignment : montrer et présélectionner
+    const selEl=document.getElementById('guest-selected-team');
+    if(selEl) selEl.value=autoMatch.name;
+    const teamInput=document.getElementById('guest-team');
+    if(teamInput) teamInput.value=autoMatch.name;
+    listEl.innerHTML=`
+      <div class="bg-green-50 border border-green-200 rounded-xl p-3 flex items-center gap-3">
+        <span class="text-2xl">✅</span>
+        <div>
+          <div class="font-semibold text-green-800">${t('autoAssigned')} : <strong>${autoMatch.name}</strong></div>
+          <div class="text-xs text-green-600">${email}</div>
+        </div>
+      </div>`;
+    return;
+  }
+  // Afficher la liste des équipes disponibles
+  const selEl=document.getElementById('guest-selected-team');
+  const currentSel=selEl?.value||'';
+  listEl.innerHTML=preTeams.map((pt,i)=>{
+    const emailCount=(pt.emails||[]).length;
+    const connectedCount=(room.teams||[]).filter(tm=>tm.preTeamIdx===i).length;
+    const selected=currentSel===pt.name;
+    return `
+      <div onclick="selectGuestPreTeam('${pt.name.replace(/'/g,'\\\'')}')"
+        class="cursor-pointer rounded-xl p-3 border-2 transition-all ${selected?'border-indigo-500 bg-indigo-50':'border-gray-200 bg-white hover:border-indigo-300'}">
+        <div class="flex items-center justify-between">
+          <div class="font-semibold text-indigo-900">${pt.name}</div>
+          <div class="text-xs ${selected?'text-indigo-600':'text-gray-400'}">${selected?'✓ Sélectionné':''}</div>
+        </div>
+        ${emailCount>0?`<div class="text-xs text-gray-400 mt-0.5">${emailCount} ${t('preAssignedMembers')} · ${connectedCount} connecté(s)</div>`:''}
+      </div>`;
+  }).join('')||`<p class="text-gray-400 text-sm text-center py-2">${t('noAvailableTeams')}</p>`;
+}
+
+function selectGuestPreTeam(name){
+  const selEl=document.getElementById('guest-selected-team');
+  if(selEl) selEl.value=name;
+  const teamInput=document.getElementById('guest-team');
+  if(teamInput) teamInput.value=name;
+  // Rafraîchir visuellement
+  const codeEl=document.getElementById('guest-code');
+  const code=(codeEl?.value||'').trim().toUpperCase();
+  const room=STATE.rooms.find(r=>r.inviteCode===code);
+  if(room) renderGuestPreTeamList(room, (document.getElementById('guest-email')?.value||'').trim().toLowerCase());
 }
 
 // ─── ADMIN PAGE ───────────────────────────────────────────────
@@ -1264,6 +1584,9 @@ function renderRoomsPage(){
               <button onclick="doOpenRoom('${r.id}')"
                 class="wave-gradient text-white font-semibold px-5 py-2 rounded-xl hover:opacity-90 ml-2">
                 ${t('openRoom')} →</button>
+              ${r.ownerId===myEmail?`
+              <button onclick="doDeleteRoom('${r.id}')" title="${t('deleteRoom')}"
+                class="bg-red-50 hover:bg-red-100 text-red-500 font-semibold px-3 py-2 rounded-xl ml-1 text-lg" title="${t('deleteRoom')}">🗑️</button>`:''}
             </div>
           </div>
         </div>`).join('')}
@@ -1757,31 +2080,152 @@ function renderMappingUI(){
 // ─── TEAMS TAB ────────────────────────────────────────────────
 function renderTeamsTab(room){
   const teams=room.teams||[];
+  const preTeams=room.preTeams||[];
+  // Séparer équipes actives (joueurs connectés) et pré-créées sans membres connectés
+  const activeTeams=teams.filter(t=>t.joinedAt); // équipes réelles avec connexion
   return `
-  <div class="space-y-4">
-    <div class="flex items-center justify-between">
-      <h3 class="font-bold text-indigo-900">${t('teamsList')}</h3>
+  <div class="space-y-5">
+    <!-- En-tête code invite -->
+    <div class="flex items-center justify-between flex-wrap gap-3">
+      <h3 class="font-bold text-indigo-900 text-lg">${t('teamsList')}</h3>
       <div class="bg-indigo-50 rounded-xl px-4 py-2 text-sm flex items-center gap-2">
         ${t('inviteCode')}: <strong class="text-indigo-700">${room.inviteCode}</strong>
         <button onclick="doCopyCode('${room.inviteCode}')" class="text-indigo-400 hover:text-indigo-600">📋</button>
       </div>
     </div>
-    ${teams.length===0?`
-      <div class="bg-white rounded-xl p-8 text-center border-2 border-dashed border-gray-200">
-        <div class="text-4xl mb-3">👥</div>
-        <p class="text-gray-400 text-sm">${t('noTeams')}</p>
-        <p class="text-gray-300 text-xs mt-1">Partagez le code <strong>${room.inviteCode}</strong></p>
-      </div>`:
-    `<div class="space-y-2">
-      ${teams.map(team=>`
-        <div class="bg-white rounded-xl p-4 border border-gray-100 shadow-sm flex items-center justify-between">
+
+    <!-- Section pré-création d'équipes -->
+    <div class="bg-white rounded-2xl border border-indigo-100 shadow-sm overflow-hidden">
+      <div class="bg-indigo-50 px-5 py-3 flex items-center justify-between">
+        <div>
+          <h4 class="font-bold text-indigo-900 text-sm">🗂️ ${t('preTeams')}</h4>
+          <p class="text-xs text-indigo-600 mt-0.5">${t('preTeamsHint')}</p>
+        </div>
+        <div class="flex gap-2">
+          <button onclick="downloadParticipantsTemplate()"
+            class="bg-white border border-indigo-200 text-indigo-700 text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-indigo-50 flex items-center gap-1">
+            📥 ${t('downloadParticipantsTemplate')}</button>
+          <label class="bg-white border border-indigo-200 text-indigo-700 text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-indigo-50 cursor-pointer flex items-center gap-1">
+            📤 ${t('importParticipants')}
+            <input type="file" accept=".xlsx,.xls" class="hidden" onchange="handleParticipantsFile(event)"/>
+          </label>
+          <button onclick="openAddPreTeamForm()"
+            class="wave-gradient text-white text-xs font-bold px-3 py-1.5 rounded-lg hover:opacity-90">
+            ${t('addPreTeam')}</button>
+        </div>
+      </div>
+      <!-- Formulaire ajout d'équipe (masqué par défaut) -->
+      <div id="add-preteam-form" class="hidden px-5 py-4 bg-indigo-50/50 border-b border-indigo-100">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-gray-600 mb-1">${t('preTeamName')}</label>
+            <input id="pt-name" type="text" placeholder="Équipe Rouge"
+              class="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"/>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-gray-600 mb-1">${t('preTeamEmails')}</label>
+            <textarea id="pt-emails" rows="3" placeholder="${t('preTeamEmailsPlaceholder')}"
+              class="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none resize-none"></textarea>
+          </div>
+        </div>
+        <div class="flex gap-2 mt-3">
+          <button onclick="doCreatePreTeam()"
+            class="wave-gradient text-white text-sm font-bold px-4 py-2 rounded-xl hover:opacity-90">${t('saveTeam')}</button>
+          <button onclick="closeAddPreTeamForm()"
+            class="bg-gray-100 text-gray-600 text-sm font-semibold px-4 py-2 rounded-xl hover:bg-gray-200">${t('cancel')}</button>
+        </div>
+      </div>
+      <!-- Liste équipes pré-créées -->
+      <div class="divide-y divide-gray-50">
+        ${preTeams.length===0?`
+          <div class="px-5 py-6 text-center text-gray-400 text-sm">
+            <div class="text-3xl mb-2">🗂️</div>
+            <p>Aucune équipe pré-créée.</p>
+            <p class="text-xs mt-1">Cliquez sur "${t('addPreTeam')}" pour commencer.</p>
+          </div>`:
+          preTeams.map((pt,idx)=>{
+            const emailList=(pt.emails||[]);
+            const connectedMembers=teams.filter(t=>t.preTeamIdx===idx);
+            const connectedEmails=connectedMembers.flatMap(tm=>tm.emails||[tm.name]);
+            return `
+          <div class="px-5 py-4 flex items-start justify-between gap-3">
+            <div class="flex items-start gap-3 flex-1 min-w-0">
+              <div class="w-9 h-9 rounded-full bg-indigo-100 flex items-center justify-center text-sm font-bold text-indigo-700 flex-shrink-0 mt-0.5">
+                ${pt.name[0]?.toUpperCase()||'?'}
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="font-semibold text-indigo-900">${pt.name}
+                  <span class="ml-2 text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">${connectedMembers.length}/${emailList.length||'∞'} connecté(s)</span>
+                </div>
+                <div class="mt-1 flex flex-wrap gap-1">
+                  ${emailList.map(em=>{
+                    const isConnected=connectedEmails.some(ce=>ce.toLowerCase()===em.toLowerCase());
+                    return `<span class="text-xs px-2 py-0.5 rounded-full ${isConnected?'bg-green-100 text-green-700':'bg-gray-100 text-gray-500'}">
+                      ${isConnected?'✓ ':''}${em}</span>`;
+                  }).join('')}
+                  ${emailList.length===0?`<span class="text-xs text-gray-400">Équipe ouverte (sans liste email)</span>`:''}
+                </div>
+                <div class="mt-1">
+                  <code class="bg-indigo-50 text-indigo-600 text-xs px-2 py-0.5 rounded">${pt.code||'TEAM-'+String(idx+1).padStart(2,'0')}</code>
+                </div>
+              </div>
+            </div>
+            <div class="flex gap-2 flex-shrink-0">
+              <button onclick="openEditPreTeamForm(${idx})"
+                class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold px-3 py-1.5 rounded-lg">✏️</button>
+              <button onclick="doDeletePreTeam(${idx})"
+                class="bg-red-50 hover:bg-red-100 text-red-500 text-xs font-semibold px-3 py-1.5 rounded-lg">🗑️</button>
+            </div>
+          </div>
+          <div id="edit-preteam-${idx}" class="hidden px-5 pb-4 bg-gray-50">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-gray-600 mb-1">${t('preTeamName')}</label>
+                <input id="pt-edit-name-${idx}" type="text" value="${pt.name}"
+                  class="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"/>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-gray-600 mb-1">${t('preTeamEmails')}</label>
+                <textarea id="pt-edit-emails-${idx}" rows="3"
+                  class="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none resize-none">${emailList.join('\n')}</textarea>
+              </div>
+            </div>
+            <div class="flex gap-2 mt-2">
+              <button onclick="doSavePreTeam(${idx})"
+                class="wave-gradient text-white text-xs font-bold px-4 py-2 rounded-xl hover:opacity-90">${t('saveTeam')}</button>
+              <button onclick="closeEditPreTeamForm(${idx})"
+                class="bg-gray-100 text-gray-600 text-xs font-semibold px-4 py-2 rounded-xl hover:bg-gray-200">${t('cancel')}</button>
+            </div>
+          </div>`;
+          }).join('')
+        }
+      </div>
+    </div>
+
+    <!-- Équipes connectées -->
+    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+      <div class="bg-gray-50 px-5 py-3">
+        <h4 class="font-bold text-gray-700 text-sm">👥 Équipes connectées (${teams.length})</h4>
+      </div>
+      ${teams.length===0?`
+        <div class="px-5 py-6 text-center text-gray-400 text-sm">
+          <div class="text-3xl mb-2">⏳</div>
+          <p>${t('noTeams')}</p>
+          <p class="text-xs mt-1">Partagez le code <strong>${room.inviteCode}</strong></p>
+        </div>`:
+      `<div class="divide-y divide-gray-50">
+        ${teams.map(team=>`
+        <div class="px-5 py-4 flex items-center justify-between">
           <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-full bg-indigo-100 flex items-center justify-center text-lg font-bold text-indigo-700">
+            <div class="w-9 h-9 rounded-full bg-indigo-100 flex items-center justify-center text-sm font-bold text-indigo-700">
               ${team.name[0]?.toUpperCase()||'?'}
             </div>
             <div>
-              <div class="font-semibold text-indigo-900">${team.name}</div>
-              <div class="text-xs text-gray-400">Rejoint le ${new Date(team.joinedAt).toLocaleString('fr-FR')}</div>
+              <div class="font-semibold text-indigo-900">${team.name}
+                ${team.preTeamIdx!==undefined?`<span class="ml-1 text-xs bg-blue-100 text-blue-600 px-1.5 py-0.5 rounded-full">pré-affecté</span>`:''}
+                ${team.autoAssigned?`<span class="ml-1 text-xs bg-green-100 text-green-700 px-1.5 py-0.5 rounded-full">auto</span>`:''}
+              </div>
+              <div class="text-xs text-gray-400">Connecté ${new Date(team.joinedAt).toLocaleString('fr-FR')}</div>
             </div>
           </div>
           <div class="flex items-center gap-3">
@@ -1791,7 +2235,8 @@ function renderTeamsTab(room){
             <code class="bg-indigo-50 text-indigo-700 text-xs font-bold px-3 py-1 rounded-lg">${team.code}</code>
           </div>
         </div>`).join('')}
-    </div>`}
+      </div>`}
+    </div>
   </div>`;
 }
 
