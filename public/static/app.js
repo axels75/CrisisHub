@@ -124,8 +124,7 @@ const T = {
     coAdminAdded:'Co-animateur ajouté',
     coAdminRemoved:'Co-animateur retiré',
     coAdminHint:'Les co-animateurs peuvent animer cette session depuis leur propre compte.',
-    deleteRoom:'Supprimer le salon',
-    confirmDeleteRoom:'Supprimer ce salon ? Cette action est irréversible.',
+    deleteRoom:'Supprimer le salon',    confirmDeleteRoom:'Supprimer ce salon ? Cette action est irréversible.',
     roomDeleted:'Salon supprimé',
     preTeams:'Équipes pré-créées',
     preTeamsHint:'Créez des équipes en amont et affectez des joueurs par email.',
@@ -150,6 +149,12 @@ const T = {
     emailOptional:'Optionnel — si votre email a été pré-enregistré',
     preAssignedMembers:'membres pré-enregistrés',
     teamFull:'Équipe complète',
+    attachFile:'Joindre un fichier',
+    attachFileHint:'Image, Word, Excel, PDF (max 5 Mo)',
+    attachments:'Pièces jointes',
+    removeAttachment:'Supprimer',
+    fileTooLarge:'Fichier trop volumineux (max 5 Mo)',
+    fileAdded:'Fichier joint',
   },
   en: {
     appTitle:'CrisisHub', appSubtitle:'Cyber crisis simulator',
@@ -268,6 +273,12 @@ const T = {
     emailOptional:'Optional — if your email was pre-registered',
     preAssignedMembers:'pre-registered members',
     teamFull:'Team full',
+    attachFile:'Attach a file',
+    attachFileHint:'Image, Word, Excel, PDF (max 5 MB)',
+    attachments:'Attachments',
+    removeAttachment:'Remove',
+    fileTooLarge:'File too large (max 5 MB)',
+    fileAdded:'File attached',
   }
 };
 function t(k){ return (T[STATE.lang]&&T[STATE.lang][k])||k; }
@@ -1012,6 +1023,7 @@ function doAddInjection(d){
     account:d.account||'@wavestone', content:d.content||'',
     contentEN:d.contentEN||'', mediaType:d.mediaType||'text',
     botIntensity:parseInt(d.botIntensity)||1, published:false,
+    attachments: d.attachments && d.attachments.length ? d.attachments : undefined,
   };
   room.injections.push(inj);
   saveState(); renderTimeline();
@@ -1037,6 +1049,7 @@ function doFlashPublish(id){
     likes:Math.floor(Math.random()*likeMult),
     shares:Math.floor(Math.random()*shareMult),
     replies:[], type:'injection',
+    attachments: inj.attachments && inj.attachments.length ? inj.attachments : undefined,
   });
   savePosts(); // sync cross-tab immédiat
   saveState(); renderTimeline(); renderSimulator();
@@ -1045,17 +1058,21 @@ function doFlashPublish(id){
 
 // ─── POSTS ───────────────────────────────────────────────────
 function doPlayerPost(content,platform){
-  if(!content.trim()) return;
+  const attachments = [..._attachBuffers.player]; // copie snapshot
+  if(!content.trim() && !attachments.length) return;
   const post={
     id:'pl_'+Date.now()+'_'+Math.random().toString(36).slice(2),
     platform:platform||'X',
     account:STATE.currentUser?STATE.currentUser.name:'Joueur',
     content:content.trim(), timestamp:Date.now(),
     likes:0, shares:0, replies:[], type:'player',
+    attachments: attachments.length ? attachments : undefined,
   };
+  _attachBuffers.player.length = 0; // vider le buffer
+  renderAttachPreview('player');     // rafraîchir la préview
   STATE.publishedPosts.unshift(post);
   STATE.playerPosts.unshift(post);
-  savePosts(); // sync cross-tab immédiat
+  savePosts();
   saveState();
   renderPlayerFeed();
 }
@@ -1103,7 +1120,120 @@ function doDeletePost(postId){
   renderPlayerFeed();
 }
 
-// ─── EXCEL ────────────────────────────────────────────────────
+// ─── PIÈCES JOINTES ──────────────────────────────────────────
+// Buffer temporaire pour les pièces jointes en cours de composition
+// Structure: { player: [], inj: [] }  — chaque entrée: {name, type, dataUrl, size}
+const _attachBuffers = { player:[], inj:[] };
+
+const MAX_ATTACH_SIZE = 5 * 1024 * 1024; // 5 Mo
+
+function handleAttachFile(event, context){
+  const files = Array.from(event.target.files||[]);
+  event.target.value = ''; // reset input
+  files.forEach(file=>{
+    if(file.size > MAX_ATTACH_SIZE){
+      showToast(`${file.name} : ${t('fileTooLarge')}`,'error'); return;
+    }
+    const reader = new FileReader();
+    reader.onload = e=>{
+      _attachBuffers[context].push({
+        name: file.name,
+        type: file.type,
+        dataUrl: e.target.result,
+        size: file.size,
+      });
+      renderAttachPreview(context);
+      showToast(`📎 ${file.name} ${t('fileAdded')}`,'success');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function removeAttach(context, idx){
+  _attachBuffers[context].splice(idx,1);
+  renderAttachPreview(context);
+}
+
+function renderAttachPreview(context){
+  const zone = document.getElementById(`attach-preview-${context}`);
+  if(!zone) return;
+  const items = _attachBuffers[context];
+  if(!items.length){ zone.innerHTML=''; return; }
+  zone.innerHTML = `<div class="flex flex-wrap gap-2 mt-2">${items.map((a,i)=>{
+    const isImg = a.type.startsWith('image/');
+    const icon = getFileIcon(a.type);
+    const sizeLabel = a.size < 1024*1024
+      ? Math.round(a.size/1024)+'Ko'
+      : (a.size/1024/1024).toFixed(1)+'Mo';
+    return `<div class="relative group bg-gray-50 border border-gray-200 rounded-xl overflow-hidden flex items-center gap-2 px-2 py-1.5 max-w-[160px]">
+      ${isImg
+        ? `<img src="${a.dataUrl}" class="w-8 h-8 object-cover rounded-lg flex-shrink-0"/>`
+        : `<span class="text-xl flex-shrink-0">${icon}</span>`}
+      <div class="min-w-0">
+        <p class="text-xs font-medium text-gray-700 truncate max-w-[90px]">${a.name}</p>
+        <p class="text-xs text-gray-400">${sizeLabel}</p>
+      </div>
+      <button onclick="removeAttach('${context}',${i})"
+        class="absolute top-0.5 right-0.5 w-4 h-4 bg-red-100 hover:bg-red-200 text-red-500 rounded-full text-xs flex items-center justify-center leading-none opacity-0 group-hover:opacity-100 transition-opacity">×</button>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function getFileIcon(mimeType){
+  if(mimeType.startsWith('image/')) return '🖼️';
+  if(mimeType.includes('word') || mimeType.includes('document')) return '📝';
+  if(mimeType.includes('excel') || mimeType.includes('spreadsheet') || mimeType.includes('csv')) return '📊';
+  if(mimeType.includes('pdf')) return '📄';
+  if(mimeType.includes('powerpoint') || mimeType.includes('presentation')) return '📑';
+  if(mimeType.includes('zip') || mimeType.includes('compressed')) return '🗜️';
+  return '📎';
+}
+
+function renderAttachInPost(attachments){
+  if(!attachments || !attachments.length) return '';
+  const imgs = attachments.filter(a=>a.type.startsWith('image/'));
+  const files = attachments.filter(a=>!a.type.startsWith('image/'));
+  let html = '';
+  // Images : grille
+  if(imgs.length){
+    const grid = imgs.length===1
+      ? `<img src="${imgs[0].dataUrl}" class="w-full max-h-48 object-cover rounded-xl cursor-pointer" onclick="openLightbox('${imgs[0].dataUrl}')"/>`
+      : `<div class="grid grid-cols-2 gap-1">${imgs.map(img=>
+          `<img src="${img.dataUrl}" class="w-full h-24 object-cover rounded-lg cursor-pointer" onclick="openLightbox('${img.dataUrl}')" title="${img.name}"/>`
+        ).join('')}</div>`;
+    html += `<div class="mt-1.5">${grid}</div>`;
+  }
+  // Fichiers : badges téléchargeables
+  if(files.length){
+    html += `<div class="flex flex-wrap gap-1.5 mt-1.5">${files.map(f=>{
+      const icon = getFileIcon(f.type);
+      const sizeLabel = f.size < 1024*1024 ? Math.round(f.size/1024)+'Ko' : (f.size/1024/1024).toFixed(1)+'Mo';
+      return `<a href="${f.dataUrl}" download="${f.name}"
+        class="inline-flex items-center gap-1.5 bg-gray-50 hover:bg-indigo-50 border border-gray-200 hover:border-indigo-300 rounded-xl px-3 py-1.5 text-xs font-medium text-gray-700 hover:text-indigo-700 transition-all cursor-pointer">
+        <span class="text-base">${icon}</span>
+        <span class="max-w-[120px] truncate">${f.name}</span>
+        <span class="text-gray-400 ml-1">${sizeLabel}</span>
+        <span class="text-indigo-400">↓</span>
+      </a>`;
+    }).join('')}</div>`;
+  }
+  return html;
+}
+
+function openLightbox(dataUrl){
+  const old = document.getElementById('lightbox-overlay');
+  if(old) old.remove();
+  const lb = document.createElement('div');
+  lb.id = 'lightbox-overlay';
+  lb.className = 'fixed inset-0 bg-black/80 z-[100] flex items-center justify-center p-4 cursor-pointer';
+  lb.onclick = ()=>lb.remove();
+  lb.innerHTML = `<img src="${dataUrl}" class="max-w-full max-h-[90vh] rounded-2xl shadow-2xl object-contain" onclick="event.stopPropagation()"/>
+    <button onclick="document.getElementById('lightbox-overlay').remove()"
+      class="absolute top-4 right-4 bg-white/20 hover:bg-white/30 text-white w-10 h-10 rounded-full text-xl font-bold flex items-center justify-center">×</button>`;
+  document.body.appendChild(lb);
+}
+
+
 function handleExcelFile(file){
   const reader=new FileReader();
   reader.onload=e=>{
@@ -1894,6 +2024,7 @@ function renderInjRow(inj){
     <div class="flex-1 min-w-0">
       <div class="text-xs font-semibold text-gray-700 truncate">${inj.account}</div>
       <div class="text-xs text-gray-500 truncate">${inj.content}</div>
+      ${inj.attachments&&inj.attachments.length?`<div class="flex flex-wrap gap-1 mt-0.5">${inj.attachments.map(a=>`<span class="inline-flex items-center gap-0.5 text-xs bg-indigo-50 text-indigo-600 px-1.5 py-0.5 rounded-lg border border-indigo-100">${getFileIcon(a.type)} <span class="max-w-[80px] truncate">${a.name}</span></span>`).join('')}</div>`:''}
     </div>
     <span class="injection-pill ${bc[inj.botIntensity]||bc[1]} flex-shrink-0">🤖 ×${inj.botIntensity}</span>
     <div class="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
@@ -2618,6 +2749,7 @@ function renderPostCard(post, isAdmin=false){
           ${deleteBtn}
         </div>
         <p class="text-xs text-gray-700 mt-0.5 leading-relaxed">${post.content}</p>
+        ${renderAttachInPost(post.attachments)}
         ${repliesHtml}
         <div class="flex items-center gap-2 mt-1.5">
           <button data-like="${post.id}" onclick="doLikePost('${post.id}')"
@@ -2713,12 +2845,22 @@ function renderPlayerPage(){
       <div class="flex gap-2 items-end">
         <textarea id="player-input" rows="2" placeholder="${t('writePost')}"
           class="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none resize-none"></textarea>
-        <select id="player-plat" class="border border-gray-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none">
-          ${platforms.map(p=>`<option value="${p}">${pIcon(p)} ${p}</option>`).join('')}
-        </select>
-        <button onclick="submitPlayerPost()"
-          class="wave-gradient text-white font-semibold px-4 py-2 rounded-xl hover:opacity-90 whitespace-nowrap text-sm">${t('publish')}</button>
+        <div class="flex flex-col gap-1.5">
+          <select id="player-plat" class="border border-gray-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+            ${platforms.map(p=>`<option value="${p}">${pIcon(p)} ${p}</option>`).join('')}
+          </select>
+          <div class="flex gap-1.5">
+            <label title="${t('attachFile')}" class="flex-shrink-0 cursor-pointer bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-xl px-3 py-2 text-sm transition-colors" title="${t('attachFileHint')}">
+              📎
+              <input type="file" class="hidden" accept="image/*,.doc,.docx,.xls,.xlsx,.pdf,.ppt,.pptx" multiple onchange="handleAttachFile(event,'player')"/>
+            </label>
+            <button onclick="submitPlayerPost()"
+              class="flex-1 wave-gradient text-white font-semibold px-4 py-2 rounded-xl hover:opacity-90 whitespace-nowrap text-sm">${t('publish')}</button>
+          </div>
+        </div>
       </div>
+      <!-- Préview pièces jointes joueur -->
+      <div id="attach-preview-player"></div>
     </div>
     <!-- Platform tabs + filter bar -->
     <div class="bg-white border-b border-gray-200 flex-shrink-0">
@@ -2812,7 +2954,7 @@ function renderModal(){
   document.body.appendChild(overlay);
   setTimeout(()=>{ const first=overlay.querySelector('input'); if(first) first.focus(); },50);
 }
-function closeModal(){ STATE.modal=null; const e=document.getElementById('modal-overlay'); if(e) e.remove(); }
+function closeModal(){ STATE.modal=null; const e=document.getElementById('modal-overlay'); if(e) e.remove(); _attachBuffers.inj.length=0; }
 function openCreateRoomModal(){ STATE.modal='createRoom'; renderModal(); }
 function openAddInjModal(){ STATE.modal='addInj'; renderModal(); }
 
@@ -2901,6 +3043,16 @@ function renderAddInjModal(){
         <p class="text-xs text-gray-400 mt-1">Simule l'amplification automatisée du post par des bots. Affecte les compteurs de likes/partages visibles.</p>
       </div>
     </div>
+    <!-- Pièces jointes injection -->
+    <div>
+      <label class="block text-xs font-semibold text-gray-600 mb-1">📎 ${t('attachments')} <span class="font-normal text-gray-400">${t('attachFileHint')}</span></label>
+      <label class="flex items-center gap-2 cursor-pointer w-full border-2 border-dashed border-gray-200 hover:border-indigo-400 rounded-xl px-3 py-2.5 text-sm text-gray-500 hover:text-indigo-600 transition-colors">
+        <span class="text-lg">📎</span>
+        <span>${t('attachFile')}</span>
+        <input type="file" class="hidden" accept="image/*,.doc,.docx,.xls,.xlsx,.pdf,.ppt,.pptx" multiple onchange="handleAttachFile(event,'inj')"/>
+      </label>
+      <div id="attach-preview-inj"></div>
+    </div>
     <div class="flex gap-3 pt-1">
       <button onclick="submitAddInj()"
         class="flex-1 wave-gradient text-white font-bold py-2.5 rounded-xl hover:opacity-90">${t('addInjection')}</button>
@@ -2910,6 +3062,7 @@ function renderAddInjModal(){
   </div>`;
 }
 function submitAddInj(){
+  const attachments = [..._attachBuffers.inj]; // snapshot
   doAddInjection({
     scheduledAt:(document.getElementById('m-at')||{}).value||'0',
     platform:(document.getElementById('m-plat')||{}).value||'X',
@@ -2918,7 +3071,9 @@ function submitAddInj(){
     contentEN:(document.getElementById('m-cont-en')||{}).value||'',
     mediaType:(document.getElementById('m-media')||{}).value||'text',
     botIntensity:(document.getElementById('m-bots')||{}).value||'2',
+    attachments,
   });
+  _attachBuffers.inj.length = 0; // vider le buffer
   closeModal();
   showToast('Injection ajoutée ✓','success');
 }
