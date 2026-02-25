@@ -1,6 +1,7 @@
 // ============================================================
-// CrisisHub v3.1 — Wavestone Crisis Simulator
-// Fixes: noise toggle, scroll, reply, player tabs+filters, delete post
+// CrisisHub v3.2 — Wavestone Crisis Simulator
+// v3.2: cross-tab sync, room password, dynamic charts
+// v3.3: speed fix, player posts isolation, attack-type noise 100 tpl
 // Architecture: saveState() NEVER calls render()
 // ============================================================
 'use strict';
@@ -26,6 +27,8 @@ let STATE = {
   // Player view state
   playerTab: 'all',       // all | X | Facebook | Instagram | Reddit
   playerFilter: 'recent', // recent | reactions | hour
+  // Admin feed filter
+  adminFeedFilter: 'all', // all | injection | noise | player
 };
 
 // ─── I18N ────────────────────────────────────────────────────
@@ -81,6 +84,27 @@ const T = {
     errorRoomPassword:'Mot de passe du salon incorrect',
     roomPasswordSet:'Protégé par mot de passe',
     roomPasswordHint:'Optionnel. Les invités devront le saisir.',
+    attackType:"Type d'attaque",
+    attackTypeHint:'Contextualise les templates de bruit générés automatiquement.',
+    attackTypes:{
+      generic:'Générique (tous types)',
+      ransomware:'Ransomware / Chiffrement',
+      phishing:'Phishing / Ingénierie sociale',
+      ddos:'DDoS / Déni de service',
+      dataleak:'Fuite de données',
+      apt:'APT / Intrusion persistante',
+      supplychain:'Supply chain / Tiers compromis',
+      insiderthreat:'Menace interne',
+      disinformation:'Désinformation / Fake news',
+    },
+    playerPostsTab:'Posts joueurs',
+    allPosts:'Tous les posts',
+    injectionsOnly:'Injections seules',
+    noiseOnly:'Bruit seul',
+    filterByTeam:'Filtrer par équipe',
+    allTeams:'Toutes les équipes',
+    noPlayerPosts:'Aucun post joueur pour le moment',
+    teamActivity:'Activité par équipe',
   },
   en: {
     appTitle:'CrisisHub', appSubtitle:'Cyber crisis simulator',
@@ -133,6 +157,27 @@ const T = {
     errorRoomPassword:'Incorrect room password',
     roomPasswordSet:'Password protected',
     roomPasswordHint:'Optional. Guests must enter it.',
+    attackType:'Attack type',
+    attackTypeHint:'Contextualizes the automatically generated noise templates.',
+    attackTypes:{
+      generic:'Generic (all types)',
+      ransomware:'Ransomware / Encryption',
+      phishing:'Phishing / Social engineering',
+      ddos:'DDoS / Denial of service',
+      dataleak:'Data breach',
+      apt:'APT / Persistent intrusion',
+      supplychain:'Supply chain / Compromised third party',
+      insiderthreat:'Insider threat',
+      disinformation:'Disinformation / Fake news',
+    },
+    playerPostsTab:'Player posts',
+    allPosts:'All posts',
+    injectionsOnly:'Injections only',
+    noiseOnly:'Noise only',
+    filterByTeam:'Filter by team',
+    allTeams:'All teams',
+    noPlayerPosts:'No player posts yet',
+    teamActivity:'Team activity',
   }
 };
 function t(k){ return (T[STATE.lang]&&T[STATE.lang][k])||k; }
@@ -294,11 +339,19 @@ function stopTimer(){
   renderFull();
 }
 function setSpeed(v){
-  const was=STATE.simulation.running;
-  if(was) pauseTimer();
-  STATE.simulation.speed=parseInt(v)||1;
-  if(was) startTimer();
+  const newSpeed=parseInt(v)||1;
+  // Recalculer startTime pour que l'elapsed actuel corresponde à la nouvelle vitesse
+  // sans pause ni reprise visible : conservation du temps simulé écoulé
+  const elapsed=STATE.simulation.elapsed;
+  STATE.simulation.speed=newSpeed;
+  if(STATE.simulation.running){
+    // Recalcule startTime pour que les injections futures soient correctement planifiées
+    STATE.simulation.startTime=Date.now()-(elapsed*1000/newSpeed);
+  }
   saveState();
+  // Mettre à jour le sélecteur visuellement
+  const sel=document.querySelector('select[onchange^="setSpeed"]');
+  if(sel) sel.value=String(newSpeed);
 }
 
 function checkInjections(){
@@ -325,58 +378,340 @@ function checkInjections(){
 }
 
 // ─── NOISE ENGINE ─────────────────────────────────────────────
-const NOISE_FR=[
-  "Quelqu'un a des infos sur ce qui se passe ? 🤔",
-  "Incident signalé chez {company} — quelqu'un confirme ?",
-  "RT si vous avez été touché par cette fuite de données",
-  "Les services de {company} sont complètement down depuis 1h",
-  "ALERTE : vos données personnelles peut-être compromises ⚠️",
-  "Je n'arrive plus à me connecter à mon compte, vous aussi ?",
-  "Situation critique chez {company} selon mes sources internes 🔴",
-  "Sauvegardez vos données MAINTENANT avant qu'il soit trop tard",
-  "Ce n'est pas la 1ère fois que {company} a ce genre de problème...",
-  "Les hackers ont frappé fort cette fois. Restez vigilants.",
-  "Quelqu'un a contacté le support ? Quelle est leur réponse ?",
-  "Toujours aucune communication officielle de {company} ? Scandaleux",
-  "Je surveille la situation de très près. Restez connectés 👀",
-  "Les réseaux internes seraient down selon un employé de {company}",
-  "Chaos total. Personne ne sait ce qui se passe vraiment 😱",
-  "J'ai screenshot les données avant suppression. DM pour voir.",
-  "{company} a confirmé l'incident en privé selon une source sure",
-  "Mes données bancaires liées à {company} viennent d'être modifiées !!!",
-  "Employé de {company} ici. C'est pire que ce qu'on dit publiquement.",
-  "Journaliste intéressé par l'affaire {company} — contactez-moi",
-];
-const NOISE_EN=[
-  "Anyone have info on what's happening? 🤔",
-  "Incident reported at {company} — anyone can confirm?",
-  "RT if you were affected by this data breach",
-  "{company} services completely down for 1 hour now",
-  "ALERT: Your personal data may be compromised ⚠️",
-  "Can't log in to my account, anyone else affected?",
-  "Critical situation at {company} per internal sources 🔴",
-  "Backup your data NOW before it's too late",
-  "Not the first time {company} has had this kind of issue...",
-  "Hackers hit hard this time. Stay vigilant.",
-  "Anyone contacted support? What's their response?",
-  "Still no official statement from {company}? Outrageous.",
-  "Closely monitoring the situation. Stay tuned 👀",
-  "Internal networks reportedly down per {company} employee",
-  "Total chaos. Nobody really knows what's happening 😱",
-  "I screenshotted the data before deletion. DM to see.",
-  "{company} confirmed the incident privately per reliable source",
-  "My banking info linked to {company} was just modified!!!",
-  "{company} employee here. It's worse than they're saying publicly.",
-  "Journalist looking into the {company} affair — reach out to me",
-];
-const NOISE_ACCOUNTS=['user_','anon_','watch_','info_','alert_','news_','sec_','cyber_'];
+// 100 templates par langue, organisés par type d'attaque
+// Clé : attackType (generic | ransomware | phishing | ddos | dataleak | apt | supplychain | insiderthreat | disinformation)
+const NOISE_TEMPLATES = {
+  fr: {
+    generic: [
+      "Quelqu'un a des infos sur ce qui se passe chez {company} ? 🤔",
+      "Incident signalé chez {company} — quelqu'un peut confirmer ?",
+      "RT si vous avez été touché par la panne {company}",
+      "Les services de {company} sont complètement down depuis 1h 😱",
+      "ALERTE : situation critique chez {company} ⚠️",
+      "Je n'arrive plus à me connecter, vous aussi ?",
+      "Chaos total chez {company}. Personne ne sait ce qui se passe",
+      "Toujours aucune communication officielle de {company} ? Scandaleux",
+      "Je surveille la situation de très près. Restez connectés 👀",
+      "{company} a confirmé l'incident en privé selon mes sources",
+      "Employé de {company} ici. C'est pire que ce qu'on dit",
+      "Journaliste sur l'affaire {company} — contactez-moi en DM",
+      "Les réseaux internes de {company} seraient down 🔴",
+      "Ce n'est pas la 1ère fois que {company} fait face à ça",
+      "Support de {company} injoignable depuis des heures. Honteux !",
+    ],
+    ransomware: [
+      "🔒 TOUS les fichiers de {company} seraient chiffrés selon une source interne !!!",
+      "Le ransomware qui frappe {company} serait LockBit 3.0 d'après des chercheurs",
+      "J'ai reçu cet écran bizarre sur mon PC pro {company}. C'est quoi ça ?? [img]",
+      "La demande de rançon à {company} serait de plusieurs millions en crypto 💸",
+      "BREAKING : {company} aurait refusé de payer les hackers. Risque de fuite massive",
+      "{company} ne peut plus accéder à AUCUN de ses systèmes depuis ce matin 🚨",
+      "Les backups de {company} aussi seraient touchés. Catastrophe totale",
+      "Employé {company} ici : on nous a dit de tout éteindre et de ne rien rallumer",
+      "Le groupe BlackCat revendique l'attaque contre {company} sur son site dark web",
+      "IT de {company} en mode panique. Ils travaillent 24h/24 pour récupérer les données",
+      "Quelqu'un sait si {company} a une cyberassurance ? Va en avoir besoin...",
+      "{company} opère encore sur papier et téléphone. Retour aux années 90 😂",
+      "La DSI de {company} aurait contacté le FBI et l'ANSSI selon mes infos",
+      "Chiffrement progressif depuis hier soir chez {company}. Personne n'a rien détecté ?!",
+      "Un ex-employé {company} m'a dit que leurs sauvegardes étaient de toute façon obsolètes",
+    ],
+    phishing: [
+      "⚠️ ATTENTION : mail frauduleux en circulation usurpant l'identité de {company}",
+      "J'ai cliqué sur un lien {company} et maintenant mon compte est vide 😭",
+      "Le faux mail {company} est PARFAIT. Impossible de voir la différence. Méfiez-vous",
+      "Campagne de phishing massive ciblant les clients de {company} en ce moment",
+      "Mon collègue a entré ses identifiants {company} sur un faux site. Que faire ?",
+      "L'attaque {company} aurait commencé par un simple email à un stagiaire RH 🤦",
+      "Ils se font passer pour le support {company} pour voler vos mots de passe",
+      "Un PDF piégé envoyé aux employés de {company} — ne l'ouvrez PAS",
+      "Smishing en cours : SMS faux {company} avec lien malveillant. Supprimez-le !",
+      "L'ingénierie sociale derrière l'attaque {company} est sophistiquée. Chapeau bas aux attaquants 😈",
+      "Quelqu'un a signalé le domaine {company}-secure.ru à l'ANSSI ?",
+      "Les attaquants ont usurpé le DG de {company} pour demander un virement urgent",
+      "Faux support {company} qui appelle les employés pour 'vérifier' leurs accès VPN",
+      "Le vishing contre {company} dure depuis des semaines. Ils ont préparé ça soigneusement",
+      "Email de phishing {company} vu par 50 000 personnes. Signalement en masse svp 🔔",
+    ],
+    ddos: [
+      "🔴 Site {company} INACCESSIBLE depuis 45 minutes. Attaque en cours ?",
+      "Ping {company}.com : timeout. Timeout. Timeout. C'est une attaque DDoS ?",
+      "Le débit vers {company} s'est effondré. Les CDN n'arrivent plus à absorber",
+      "TRAFIC ANORMAL : 2 Tbps vers les serveurs de {company} selon les dashboards BGP",
+      "L'API {company} répond en 30 secondes. Complètement inutilisable.",
+      "Botnet de 500 000 machines impliqué dans l'attaque {company} selon Cloudflare",
+      "{company} a basculé en mode dégradé. Seules les fonctions critiques restent actives",
+      "Les concurrents de {company} doivent se frotter les mains en ce moment... 🤔",
+      "Attacke DDoS Layer 7 contre {company} : les WAF ne tiennent plus",
+      "{company} vient de bloquer des millions d'IP. Légit ou attaque ?",
+      "Hack ou maintenance ? {company} dit maintenance mais ça ressemble à une attaque",
+      "Mon appli {company} plante toutes les 2 minutes. Service catastrophique 😤",
+      "Les concurrents de {company} n'ont pas ces problèmes. Coïncidence ?",
+      "Amplification DNS utilisée contre {company} — explique les volumes de trafic fous",
+      "SLA {company} en miettes. Qui va se faire rembourser ? 🙋",
+    ],
+    dataleak: [
+      "💥 BASE DE DONNÉES {company} EN VENTE SUR LE DARK WEB — 5M d'enregistrements",
+      "J'ai vérifié HaveIBeenPwned : mon mail {company} est dans la fuite 😤",
+      "Le dump SQL de {company} circule librement sur les forums. Cherchez votre email",
+      "Données perso, adresses, cartes bancaires... Tout y est dans la fuite {company}",
+      "La fuite {company} remonterait à 8 mois. Ils savaient et n'ont rien dit ?!",
+      "RGPD : {company} a 72h pour notifier la CNIL. Compteur en route ⏱️",
+      "Mon numéro de CB lié à {company} vient d'être utilisé en Roumanie. Coïncidence ?",
+      "Mes données {company} vendues 0,002€ pièce sur un forum russe. Merci la sécu 🙃",
+      "Le hacker qui a volé les données {company} les a publiées gratuitement par dépit",
+      "{company} dit 'aucune donnée sensible touchée'. Le dump dit le contraire.",
+      "Mots de passe en clair dans la fuite {company}. En 2025. Sérieusement ?",
+      "Class action contre {company} en préparation. Qui est intéressé ? DM",
+      "Les données des mineurs incluses dans la fuite {company}. Scandale absolu",
+      "Un journaliste a accédé à la fuite {company} et confirme : c'est réel et massif",
+      "Mes emails privés {company} sont dans le dump. Je me sens nu sur internet 😱",
+    ],
+    apt: [
+      "🕵️ L'attaque {company} ne ressemble pas à du cybercrime classique. Trop propre, trop ciblée",
+      "Selon un analyste, les TTPs contre {company} correspondent à Lazarus Group (Corée du Nord)",
+      "{company} infiltrée depuis 18 mois sans que personne ne s'en aperçoive. Effrayant.",
+      "Les attaquants de {company} connaissaient parfaitement l'architecture interne. Taupe ?",
+      "Mouvement latéral détecté sur les réseaux {company} depuis le mois dernier",
+      "Artefacts Cobalt Strike trouvés dans les logs {company}. APT confirmée ?",
+      "L'exfiltration de données {company} a duré 3 mois selon les premiers rapports",
+      "Le C2 de l'attaque {company} pointe vers une infra basée à Shanghai. Coïncidence ?",
+      "Zero-day exploité contre {company} — patch pas encore disponible publiquement 😱",
+      "Les attaquants chez {company} ont effacé tous leurs logs. Très professionnels.",
+      "Plusieurs salariés {company} ciblés individuellement via LinkedIn. Spear phishing de niveau étatique",
+      "L'incident {company} ressemble étrangement à ce qui s'est passé chez SolarWinds",
+      "Attributé à APT29 selon un rapport confidentiel sur {company} qui a fuité",
+      "{company} a-t-il des contrats gouvernementaux ? Ça expliquerait l'intérêt des attaquants",
+      "Persistence installée depuis des mois dans les AD de {company}. Déracinement total nécessaire",
+    ],
+    supplychain: [
+      "🔗 Ce n'est pas {company} qui a été piraté directement — c'est leur prestataire IT",
+      "Le logiciel de {company} mis à jour hier contenait du code malveillant. MAJ annulée",
+      "Combien de clients de {company} sont impactés via la supply chain ? Des milliers ?",
+      "Le sous-traitant de {company} n'avait aucune certification sécu. Crime de négligence",
+      "Mise à jour automatique de {company} = porte d'entrée pour les hackers. Désactivez !",
+      "Attaque style SolarWinds contre {company} : compromission de la chaîne de build",
+      "Les partenaires de {company} reçoivent des appels urgents pour changer leurs accès",
+      "La librairie open source utilisée par {company} était backdoorée depuis 6 mois",
+      "Qui d'autre utilise le même prestataire que {company} ? Risque de contamination en cascade",
+      "Le certificat de signature de code de {company} a été volé. Toutes leurs applis suspectes",
+      "Mise à jour {company} déployée sur 200 000 postes avant détection du malware. Aïe.",
+      "Les auditeurs de {company} n'avaient pas évalué la sécurité des fournisseurs tiers",
+      "Attaque via le MSSP de {company} — le prestataire sécurité lui-même était compromis 😱",
+      "NPM package utilisé par {company} contenant un keylogger. Combien d'autres l'utilisent ?",
+      "La chaîne CI/CD de {company} compromise. Chaque déploiement = vecteur d'attaque",
+    ],
+    insiderthreat: [
+      "🕵️ Un employé {company} aurait vendu les accès aux hackers pour 50 000€",
+      "RUMEUR : l'attaque {company} serait une vengeance d'un employé licencié récemment",
+      "Accès admin {company} utilisés depuis un pays étranger dimanche à 3h du matin. Normal ?",
+      "Un cadre de {company} aurait exfiltré des données vers un concurrent avant de partir",
+      "L'enquête interne chez {company} pointe vers quelqu'un dans l'équipe IT",
+      "Téléchargement massif de données {company} depuis un poste interne la semaine dernière",
+      "Le badge d'un ex-employé {company} toujours actif 3 mois après son départ. Faille béante",
+      "Droits administrateurs jamais révoqués chez {company}. C'est comment c'est entré",
+      "Des données {company} envoyées sur une boîte Gmail personnelle en masse. Qui fait ça ?!",
+      "L'offboarding chez {company} est inexistant. Ex-employés avec accès complets pendant des mois",
+      "Quelqu'un chez {company} a désactivé les alertes SIEM avant l'incident. C'est qui ?",
+      "Les logs VPN de {company} montrent une connexion depuis un pays sous sanctions",
+      "Conflit social chez {company} + cyberattaque simultanée. Coïncidence ou orchestré ?",
+      "Un administrateur {company} a créé un compte backdoor 'maintenance' il y a 2 ans",
+      "L'accès aux données RH de {company} a été utilisé pour cibler personnellement les cadres",
+    ],
+    disinformation: [
+      "🚨 FAUX : La rumeur sur la faillite de {company} est inventée — ne partagez pas",
+      "Des bots inondent les réseaux avec de fausses infos sur {company}. Restez critiques",
+      "Screenshot fabriqué montrant le PDG de {company} démissionner. C'est un FAKE",
+      "L'action {company} a chuté de 15% suite à une fausse rumeur. Manipulation boursière ?",
+      "Faux communiqué de presse {company} qui circule. L'original ne dit pas ça.",
+      "Des milliers de faux comptes créés ce matin pour attaquer la réputation de {company}",
+      "Le hashtag #{company}Hack est alimenté à 80% par des bots selon les analyses",
+      "ATTENTION : le site {company}-news.com est un site de désinformation. N'y allez pas",
+      "Une IA générative utilisée pour fabriquer de fausses déclarations du PDG de {company}",
+      "Deepfake vidéo du DG de {company} annonçant des données volées. C'est un montage",
+      "La panique autour de {company} est orchestrée. Regardez qui en profite en bourse 📉",
+      "Coordinated inauthentic behavior détecté autour de {company} par les chercheurs",
+      "Fausse alerte ANSSI sur {company} qui circule sur WhatsApp. Ne la transférez pas",
+      "Les médias reprennent la fausse info {company} sans vérifier. Journalisme en crise",
+      "Opération d'influence contre {company} — probablement commanditée. Qui est derrière ?",
+    ],
+  },
+  en: {
+    generic: [
+      "Anyone have info on what's happening at {company}? 🤔",
+      "Incident reported at {company} — anyone can confirm?",
+      "RT if you were affected by the {company} outage",
+      "{company} services completely down for 1 hour 😱",
+      "ALERT: Critical situation at {company} ⚠️",
+      "Can't log in anymore, anyone else affected?",
+      "Total chaos at {company}. Nobody knows what's happening",
+      "Still no official statement from {company}? Outrageous.",
+      "Closely monitoring the situation. Stay tuned 👀",
+      "{company} confirmed the incident privately per my sources",
+      "{company} employee here. It's worse than they're saying publicly.",
+      "Journalist covering the {company} story — DM me",
+      "{company} internal networks reportedly down 🔴",
+      "Not the first time {company} faces this kind of issue",
+      "{company} support unreachable for hours. Shameful!",
+    ],
+    ransomware: [
+      "🔒 ALL {company} files reportedly encrypted according to an insider!!!",
+      "The ransomware hitting {company} is believed to be LockBit 3.0",
+      "Got this weird screen on my {company} work laptop. What is this?? [img]",
+      "The ransom demand to {company} reportedly in the millions in crypto 💸",
+      "BREAKING: {company} allegedly refused to pay hackers. Risk of massive leak",
+      "{company} can't access ANY of its systems since this morning 🚨",
+      "{company} backups also reportedly affected. Total catastrophe.",
+      "{company} employee here: we were told to shut everything off and don't restart",
+      "BlackCat group claims the attack on {company} on their dark web site",
+      "{company} IT in panic mode. Working 24/7 to recover data",
+      "Does {company} have cyber insurance? They're going to need it...",
+      "{company} operating on paper and phone. Back to the 90s 😂",
+      "{company} CISO reportedly contacted the FBI and CISA per my sources",
+      "Progressive encryption happening since last night at {company}. Nobody detected it?!",
+      "Former {company} employee told me their backups were already outdated anyway",
+    ],
+    phishing: [
+      "⚠️ WARNING: Fraudulent email circulating impersonating {company}",
+      "I clicked a {company} link and now my account is empty 😭",
+      "The fake {company} email is PERFECT. Impossible to spot the difference. Beware.",
+      "Massive phishing campaign targeting {company} customers right now",
+      "My colleague entered their {company} credentials on a fake site. What to do?",
+      "The {company} attack reportedly started with a simple email to an HR intern 🤦",
+      "They're posing as {company} support to steal your passwords",
+      "Weaponized PDF sent to {company} employees — do NOT open it",
+      "Smishing underway: fake {company} SMS with malicious link. Delete it!",
+      "Social engineering behind the {company} attack is sophisticated. Hats off to attackers 😈",
+      "Has anyone reported the {company}-secure.ru domain to CISA?",
+      "Attackers impersonated {company} CEO to request urgent wire transfer",
+      "Fake {company} support calling employees to 'verify' their VPN access",
+      "Vishing against {company} has been going on for weeks. Carefully planned.",
+      "{company} phishing email seen by 50,000 people. Mass reporting needed 🔔",
+    ],
+    ddos: [
+      "🔴 {company} site INACCESSIBLE for 45 minutes. Attack underway?",
+      "Ping {company}.com: timeout. timeout. timeout. DDoS attack?",
+      "Traffic to {company} has collapsed. CDNs can no longer absorb it.",
+      "ABNORMAL TRAFFIC: 2 Tbps toward {company} servers per BGP dashboards",
+      "{company} API responding in 30 seconds. Completely unusable.",
+      "Botnet of 500,000 machines involved in the {company} attack per Cloudflare",
+      "{company} switched to degraded mode. Only critical functions remain active.",
+      "{company}'s competitors must be rubbing their hands right now... 🤔",
+      "Layer 7 DDoS attack against {company}: WAFs can no longer hold",
+      "{company} just blocked millions of IPs. Legit maintenance or attack?",
+      "Hack or maintenance? {company} says maintenance but it looks like an attack.",
+      "My {company} app crashes every 2 minutes. Catastrophic service 😤",
+      "{company} competitors don't have these issues. Coincidence?",
+      "DNS amplification used against {company} — explains the insane traffic volumes",
+      "{company} SLA in shambles. Who's going to get refunded? 🙋",
+    ],
+    dataleak: [
+      "💥 {company} DATABASE FOR SALE ON DARK WEB — 5M records",
+      "Checked HaveIBeenPwned: my {company} email is in the breach 😤",
+      "{company} SQL dump circulating freely on forums. Search your email.",
+      "Personal data, addresses, credit cards... All in the {company} leak",
+      "The {company} breach dates back 8 months. They knew and said nothing?!",
+      "GDPR: {company} has 72 hours to notify the ICO. Clock is ticking ⏱️",
+      "My credit card linked to {company} just used in Romania. Coincidence?",
+      "My {company} data sold for $0.002 each on a Russian forum. Thanks security 🙃",
+      "The hacker who stole {company} data published it for free out of spite",
+      "{company} says 'no sensitive data affected'. The dump says otherwise.",
+      "Passwords in plain text in the {company} leak. In 2025. Seriously?",
+      "Class action against {company} in preparation. Anyone interested? DM",
+      "Minors' data included in the {company} breach. Absolute scandal.",
+      "A journalist accessed the {company} dump and confirms: it's real and massive.",
+      "My private {company} emails are in the dump. I feel naked online 😱",
+    ],
+    apt: [
+      "🕵️ The {company} attack doesn't look like ordinary cybercrime. Too clean, too targeted.",
+      "Per analyst, TTPs against {company} match Lazarus Group (North Korea)",
+      "{company} infiltrated for 18 months without anyone noticing. Terrifying.",
+      "{company} attackers knew the internal architecture perfectly. Insider?",
+      "Lateral movement detected on {company} networks since last month",
+      "Cobalt Strike artifacts found in {company} logs. APT confirmed?",
+      "{company} data exfiltration lasted 3 months per preliminary reports",
+      "C2 for the {company} attack points to infrastructure based in Shanghai. Coincidence?",
+      "Zero-day exploited against {company} — patch not yet publicly available 😱",
+      "{company} attackers wiped all their logs. Very professional.",
+      "Multiple {company} employees individually targeted via LinkedIn. State-level spear phishing.",
+      "The {company} incident looks eerily similar to what happened with SolarWinds",
+      "Attributed to APT29 per leaked confidential report on {company}",
+      "Does {company} have government contracts? Would explain attackers' interest.",
+      "Persistence installed for months in {company} Active Directory. Full remediation needed.",
+    ],
+    supplychain: [
+      "🔗 It wasn't {company} that was hacked directly — it was their IT vendor",
+      "{company} software updated yesterday contained malicious code. Update rolled back.",
+      "How many {company} customers are impacted through the supply chain? Thousands?",
+      "{company}'s subcontractor had zero security certification. Criminal negligence.",
+      "{company} automatic update = entry point for hackers. Disable it!",
+      "SolarWinds-style attack on {company}: compromise of the build chain",
+      "{company} partners receiving urgent calls to change their access credentials",
+      "Open source library used by {company} was backdoored for 6 months",
+      "Who else uses the same vendor as {company}? Risk of cascade contamination.",
+      "{company} code signing certificate stolen. All their apps are suspect.",
+      "{company} update deployed on 200,000 machines before malware detection. Ouch.",
+      "{company} auditors hadn't assessed third-party vendor security",
+      "Attack via {company}'s MSSP — the security vendor itself was compromised 😱",
+      "NPM package used by {company} containing a keylogger. How many others use it?",
+      "{company} CI/CD pipeline compromised. Every deployment = attack vector.",
+    ],
+    insiderthreat: [
+      "🕵️ A {company} employee allegedly sold access to hackers for €50,000",
+      "RUMOR: The {company} attack is revenge from a recently fired employee",
+      "{company} admin credentials used from a foreign country Sunday at 3am. Normal?",
+      "A {company} executive allegedly exfiltrated data to a competitor before leaving",
+      "Internal investigation at {company} points to someone in the IT team",
+      "Massive data download from {company} internal workstation last week",
+      "Former {company} employee badge still active 3 months after departure. Huge flaw.",
+      "Admin rights never revoked at {company}. That's how they got in.",
+      "{company} data sent to a personal Gmail account in bulk. Who does that?!",
+      "{company} offboarding process is nonexistent. Ex-employees with full access for months.",
+      "Someone at {company} disabled SIEM alerts before the incident. Who?",
+      "{company} VPN logs show connection from a sanctioned country",
+      "Labor dispute at {company} + simultaneous cyberattack. Coincidence or orchestrated?",
+      "A {company} admin created a backdoor 'maintenance' account 2 years ago",
+      "Access to {company} HR data used to personally target executives",
+    ],
+    disinformation: [
+      "🚨 FALSE: The {company} bankruptcy rumor is fabricated — don't share",
+      "Bots flooding social media with fake info about {company}. Stay critical.",
+      "Fabricated screenshot showing {company} CEO resigning. It's a FAKE.",
+      "{company} stock dropped 15% due to false rumor. Stock market manipulation?",
+      "Fake {company} press release circulating. The original doesn't say that.",
+      "Thousands of fake accounts created this morning to attack {company}'s reputation",
+      "The #{company}Hack hashtag is 80% bots per analysis",
+      "WARNING: {company}-news.com is a disinformation site. Don't visit it.",
+      "Generative AI used to create fake statements from {company} CEO",
+      "Deepfake video of {company} CEO announcing stolen data. It's a montage.",
+      "The panic around {company} is orchestrated. Look who's profiting in the market 📉",
+      "Coordinated inauthentic behavior detected around {company} by researchers",
+      "Fake CISA alert about {company} circulating on WhatsApp. Don't forward it.",
+      "Media reprinting the fake {company} story without fact-checking. Journalism in crisis.",
+      "Influence operation against {company} — likely commissioned. Who's behind it?",
+    ],
+  }
+};
+
+// Retourne les templates pour le type d'attaque actif du salon
+function getNoiseTemplates(){
+  const room=getRoom();
+  const type=(room&&room.attackType)||'generic';
+  const lang=STATE.lang==='en'?'en':'fr';
+  const byType=NOISE_TEMPLATES[lang][type]||NOISE_TEMPLATES[lang].generic;
+  const generic=NOISE_TEMPLATES[lang].generic;
+  // Mélange le type sélectionné (70%) avec le générique (30%) pour de la variété
+  return [...byType,...byType,...generic];
+}
+
+const NOISE_ACCOUNTS=['user_','anon_','watch_','info_','alert_','news_','sec_','cyber_','tech_','hack_','leak_','break_'];
 const NOISE_PLATS=['X','Facebook','Instagram','Reddit'];
 
 function fireNoise(){
   if(!STATE.noiseActive||!STATE.simulation.running) return;
   const room=getRoom();
   if(!room) return;
-  const tpls=STATE.lang==='en'?NOISE_EN:NOISE_FR;
+  const tpls=getNoiseTemplates();
   const tpl=tpls[Math.floor(Math.random()*tpls.length)];
   const company=room.exerciseTitle||room.name||'Wavestone';
   const plat=NOISE_PLATS[Math.floor(Math.random()*NOISE_PLATS.length)];
@@ -391,6 +726,7 @@ function fireNoise(){
   };
   STATE.publishedPosts.unshift(post);
   if(STATE.publishedPosts.length>300) STATE.publishedPosts.pop();
+  savePosts(); // sync cross-tab
   renderSimulator();
   scheduleNoise();
 }
@@ -894,6 +1230,7 @@ function renderRoomDashboard(room){
     ${ic} ${lbl}</button>`;
   let tabHTML='';
   if(tab==='timeline') tabHTML=renderTimelineTab(room);
+  else if(tab==='player-posts') tabHTML=renderPlayerPostsTab(room);
   else if(tab==='monitoring') tabHTML=renderMonitoringTab();
   else if(tab==='import') tabHTML=renderImportTab();
   else if(tab==='teams') tabHTML=renderTeamsTab(room);
@@ -959,8 +1296,9 @@ function renderRoomDashboard(room){
       <span class="text-xs ${sim.running?'text-green-400 status-live':'text-white/40'}">${sim.running?'🟢 Live':'⚫ Stop'}</span>
     </div>
     <!-- Nav -->
-    <nav class="bg-indigo-900 px-4 py-1.5 flex gap-1 flex-shrink-0">
+    <nav class="bg-indigo-900 px-4 py-1.5 flex gap-1 flex-shrink-0 overflow-x-auto">
       ${ntb('timeline','📋',t('timeline'))}
+      ${ntb('player-posts','👤',t('playerPostsTab'))}
       ${ntb('monitoring','📊',t('monitoring'))}
       ${ntb('import','📥',t('importExcel'))}
       ${ntb('teams','👥',t('teams'))}
@@ -971,12 +1309,24 @@ function renderRoomDashboard(room){
       <div class="flex-1 overflow-y-auto p-4" id="admin-tab-content">${tabHTML}</div>
       <!-- Right: Simulator feed -->
       <div class="w-80 border-l border-gray-200 flex flex-col bg-white flex-shrink-0">
-        <div class="px-3 py-2.5 border-b border-gray-100 bg-gray-50 flex items-center justify-between flex-shrink-0">
-          <h3 class="font-bold text-indigo-900 text-sm">${t('simulatorTitle')}</h3>
-          <span class="text-xs text-gray-400" id="sim-count">${STATE.publishedPosts.length} posts</span>
+        <div class="px-3 py-2 border-b border-gray-100 bg-gray-50 flex-shrink-0">
+          <div class="flex items-center justify-between mb-1.5">
+            <h3 class="font-bold text-indigo-900 text-sm">${t('simulatorTitle')}</h3>
+            <span class="text-xs text-gray-400" id="sim-count">${STATE.publishedPosts.length} posts</span>
+          </div>
+          <div class="flex gap-1">
+            <button data-feed-filter="all" onclick="setAdminFeedFilter('all')"
+              class="flex-1 text-xs px-1.5 py-1 rounded-lg font-semibold transition-all ${(STATE.adminFeedFilter||'all')==='all'?'bg-indigo-600 text-white':'bg-white text-gray-400 border border-gray-200'}">Tous</button>
+            <button data-feed-filter="injection" onclick="setAdminFeedFilter('injection')"
+              class="flex-1 text-xs px-1.5 py-1 rounded-lg font-semibold transition-all ${STATE.adminFeedFilter==='injection'?'bg-indigo-600 text-white':'bg-white text-gray-400 border border-gray-200'}">📌</button>
+            <button data-feed-filter="noise" onclick="setAdminFeedFilter('noise')"
+              class="flex-1 text-xs px-1.5 py-1 rounded-lg font-semibold transition-all ${STATE.adminFeedFilter==='noise'?'bg-indigo-600 text-white':'bg-white text-gray-400 border border-gray-200'}">🤖</button>
+            <button data-feed-filter="player" onclick="setAdminFeedFilter('player')"
+              class="flex-1 text-xs px-1.5 py-1 rounded-lg font-semibold transition-all ${STATE.adminFeedFilter==='player'?'bg-indigo-600 text-white':'bg-white text-gray-400 border border-gray-200'}">👤</button>
+          </div>
         </div>
         <div class="flex-1 overflow-y-auto p-2 space-y-2" id="simulator-feed">
-          ${renderFeedHTML(STATE.publishedPosts,true)}
+          ${renderFeedHTMLFiltered()}
         </div>
       </div>
     </div>
@@ -998,6 +1348,17 @@ function renderTimerUI(){
   // Update stats block if visible
   const sb=document.getElementById('stats-block');
   if(sb) sb.innerHTML=renderStatsHTML(pub,tot);
+  // Refresh player-posts tab counter in real time
+  if(STATE.adminTab==='player-posts' && room){
+    const ppFeed=document.getElementById('admin-player-feed');
+    if(ppFeed){
+      const playerPosts=STATE.publishedPosts.filter(p=>p.type==='player');
+      const filtered=_adminPlayerFilter==='all'?playerPosts:playerPosts.filter(p=>p.account===_adminPlayerFilter);
+      ppFeed.innerHTML=filtered.length===0?
+        `<div class="bg-white rounded-xl p-10 text-center border-2 border-dashed border-gray-200"><div class="text-4xl mb-2">👤</div><p class="text-gray-400 text-sm">${t('noPlayerPosts')}</p></div>`:
+        `<div class="space-y-2">${filtered.map(p=>renderPostCard(p,true)).join('')}</div>`;
+    }
+  }
 }
 
 // ─── TIMELINE TAB ─────────────────────────────────────────────
@@ -1068,6 +1429,77 @@ function renderTimeline(){
   const room=getRoom();
   const c=document.getElementById('admin-tab-content');
   if(c&&room&&STATE.adminTab==='timeline') c.innerHTML=renderTimelineTab(room);
+}
+
+// ─── PLAYER POSTS TAB (admin view) ───────────────────────────
+let _adminPlayerFilter='all'; // all | team name
+function renderPlayerPostsTab(room){
+  const teams=(room.teams||[]);
+  const playerPosts=STATE.publishedPosts.filter(p=>p.type==='player');
+  // Filtre par équipe
+  const filtered=_adminPlayerFilter==='all'
+    ?playerPosts
+    :playerPosts.filter(p=>p.account===_adminPlayerFilter);
+
+  // Stats par équipe
+  const teamStats=teams.map(team=>{
+    const count=playerPosts.filter(p=>p.account===team.name).length;
+    return {name:team.name, count, code:team.code};
+  }).sort((a,b)=>b.count-a.count);
+
+  const filterBtn=(v,lbl,cnt)=>`<button onclick="setAdminPlayerFilter('${v}')"
+    class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all whitespace-nowrap
+      ${_adminPlayerFilter===v?'bg-indigo-600 text-white border-indigo-600':'bg-white text-gray-600 border-gray-200 hover:border-indigo-400'}">
+    ${lbl} <span class="text-xs opacity-70">${cnt}</span></button>`;
+
+  return `
+  <div class="space-y-4">
+    <div class="flex items-center justify-between flex-wrap gap-2">
+      <h3 class="font-bold text-indigo-900">${t('playerPostsTab')}</h3>
+      <span class="text-xs text-gray-400">${playerPosts.length} post${playerPosts.length>1?'s':''} total • ${teams.length} équipe${teams.length>1?'s':''}</span>
+    </div>
+
+    <!-- Stats par équipe -->
+    ${teamStats.length>0?`
+    <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      ${teamStats.map(ts=>`
+        <div class="bg-white rounded-xl p-3 border border-gray-100 shadow-sm flex items-center gap-3 cursor-pointer hover:border-indigo-300 transition-all"
+          onclick="setAdminPlayerFilter('${ts.name===_adminPlayerFilter?'all':ts.name}')">
+          <div class="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-sm font-bold text-indigo-700 flex-shrink-0">
+            ${ts.name[0]?.toUpperCase()||'?'}</div>
+          <div class="min-w-0">
+            <div class="font-semibold text-xs text-indigo-900 truncate">${ts.name}</div>
+            <div class="text-xl font-extrabold text-indigo-700">${ts.count}</div>
+          </div>
+          ${_adminPlayerFilter===ts.name?'<span class="ml-auto text-indigo-600 text-xs">✓</span>':''}
+        </div>`).join('')}
+    </div>`:
+    `<div class="bg-blue-50 rounded-xl p-4 text-center text-xs text-blue-600">
+      Aucune équipe connectée pour l'instant</div>`}
+
+    <!-- Filtres -->
+    <div class="flex gap-2 flex-wrap">
+      ${filterBtn('all',t('allTeams'),playerPosts.length)}
+      ${teams.map(team=>filterBtn(team.name,team.name,playerPosts.filter(p=>p.account===team.name).length)).join('')}
+    </div>
+
+    <!-- Feed posts joueurs -->
+    <div id="admin-player-feed">
+      ${filtered.length===0?
+        `<div class="bg-white rounded-xl p-10 text-center border-2 border-dashed border-gray-200">
+          <div class="text-4xl mb-2">👤</div>
+          <p class="text-gray-400 text-sm">${t('noPlayerPosts')}</p>
+        </div>`:
+        `<div class="space-y-2">${filtered.map(p=>renderPostCard(p,true)).join('')}</div>`
+      }
+    </div>
+  </div>`;
+}
+function setAdminPlayerFilter(v){
+  _adminPlayerFilter=v;
+  const room=getRoom(); if(!room) return;
+  const c=document.getElementById('admin-tab-content');
+  if(c&&STATE.adminTab==='player-posts') c.innerHTML=renderPlayerPostsTab(room);
 }
 
 // ─── MONITORING TAB ───────────────────────────────────────────
@@ -1301,6 +1733,22 @@ function renderSettingsTab(room){
         <input id="s-duration" type="number" min="5" max="480" value="${room.duration||60}"
           class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"/>
       </div>
+      <!-- Type d'attaque -->
+      <div class="border-t border-gray-100 pt-4">
+        <label class="block text-xs font-semibold text-gray-600 mb-1">
+          🎯 ${t('attackType')}
+        </label>
+        <p class="text-xs text-gray-400 mb-2">${t('attackTypeHint')}</p>
+        <select id="s-attack-type" class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+          ${Object.entries(t('attackTypes')).map(([k,v])=>
+            `<option value="${k}" ${(room.attackType||'generic')===k?'selected':''}>${v}</option>`
+          ).join('')}
+        </select>
+        ${room.attackType&&room.attackType!=='generic'?`
+        <div class="mt-2 bg-indigo-50 rounded-lg p-2 text-xs text-indigo-700">
+          ✅ Templates de bruit contextualisés : <strong>${t('attackTypes')[room.attackType]}</strong>
+        </div>`:''}
+      </div>
       <!-- Mot de passe du salon -->
       <div class="border-t border-gray-100 pt-4">
         <label class="block text-xs font-semibold text-gray-600 mb-1">
@@ -1337,13 +1785,15 @@ function saveSettings(){
   const sd=document.getElementById('s-duration');
   const sn=document.getElementById('s-noise');
   const spw=document.getElementById('s-room-pw');
+  const sat=document.getElementById('s-attack-type');
   if(st) room.exerciseTitle=st.value.trim()||room.name;
   if(sd){ room.duration=parseInt(sd.value)||60; STATE.simulation.duration=room.duration; }
   if(sn) room.noiseIntensity=parseInt(sn.value)||2;
-  if(spw!==null) room.password=(spw.value||'').trim(); // mot de passe (vide = aucun)
+  if(spw!==null) room.password=(spw.value||'').trim();
+  if(sat) room.attackType=sat.value||'generic';
   saveState();
   showToast(t('save')+' ✓','success');
-  // Rafraîchir l'onglet pour afficher le badge de protection
+  // Rafraîchir l'onglet pour afficher le badge de protection et le type d'attaque
   setAdminTab('settings');
 }
 
@@ -1353,13 +1803,14 @@ function setAdminTab(tab){
   const c=document.getElementById('admin-tab-content'); if(!c) return;
   const room=getRoom(); if(!room) return;
   if(tab==='timeline') c.innerHTML=renderTimelineTab(room);
+  else if(tab==='player-posts') c.innerHTML=renderPlayerPostsTab(room);
   else if(tab==='monitoring'){ c.innerHTML=renderMonitoringTab(); renderCharts(); }
   else if(tab==='import') c.innerHTML=renderImportTab();
   else if(tab==='teams') c.innerHTML=renderTeamsTab(room);
   else if(tab==='settings') c.innerHTML=renderSettingsTab(room);
   // Update nav
   document.querySelectorAll('nav button').forEach(btn=>{
-    const m=btn.getAttribute('onclick')?.match(/'(\w+)'/);
+    const m=btn.getAttribute('onclick')?.match(/'([\w-]+)'/);
     if(!m) return;
     if(m[1]===tab) btn.className=btn.className.replace('text-white/70 hover:text-white hover:bg-white/10','bg-white text-indigo-700 shadow');
     else btn.className=btn.className.replace('bg-white text-indigo-700 shadow','text-white/70 hover:text-white hover:bg-white/10');
@@ -1370,10 +1821,35 @@ function setAdminTab(tab){
 function renderSimulator(){
   const feed=document.getElementById('simulator-feed');
   if(!feed) return;
-  feed.innerHTML=renderFeedHTML(STATE.publishedPosts,true);
+  const filter=STATE.adminFeedFilter||'all';
+  let posts=STATE.publishedPosts;
+  if(filter==='injection') posts=posts.filter(p=>p.type==='injection');
+  else if(filter==='noise') posts=posts.filter(p=>p.type==='noise');
+  else if(filter==='player') posts=posts.filter(p=>p.type==='player');
+  feed.innerHTML=renderFeedHTML(posts,true);
   attachPostEvents();
   const sc=document.getElementById('sim-count');
   if(sc) sc.textContent=STATE.publishedPosts.length+' posts';
+  // Mettre à jour les boutons de filtre
+  document.querySelectorAll('[data-feed-filter]').forEach(btn=>{
+    const v=btn.getAttribute('data-feed-filter');
+    btn.className=btn.className.replace(/\bbg-white\b|\btext-gray-400\b|\btext-indigo-700\b|\bbg-indigo-600\b|\btext-white\b/g,'').trim();
+    if(v===filter) btn.className+=' bg-indigo-600 text-white';
+    else btn.className+=' bg-white text-gray-400';
+  });
+}
+
+function renderFeedHTMLFiltered(){
+  const filter=STATE.adminFeedFilter||'all';
+  let posts=STATE.publishedPosts;
+  if(filter==='injection') posts=posts.filter(p=>p.type==='injection');
+  else if(filter==='noise') posts=posts.filter(p=>p.type==='noise');
+  else if(filter==='player') posts=posts.filter(p=>p.type==='player');
+  return renderFeedHTML(posts,true);
+}
+function setAdminFeedFilter(v){
+  STATE.adminFeedFilter=v;
+  renderSimulator();
 }
 
 function renderFeedHTML(posts, isAdmin=false){
