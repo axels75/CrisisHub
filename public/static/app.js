@@ -105,6 +105,25 @@ const T = {
     allTeams:'Toutes les équipes',
     noPlayerPosts:'Aucun post joueur pour le moment',
     teamActivity:'Activité par équipe',
+    export:'Export',
+    exportTitle:'Export & Rapport',
+    exportPDF:'Exporter en PDF',
+    exportCSV:'Exporter CSV',
+    exportImg:'Capturer graphique',
+    exportReportFull:'Rapport complet',
+    exportSectionMonitoring:'Graphiques monitoring',
+    exportSectionPlayers:'Posts joueurs',
+    exportSectionInjections:'Timeline injections',
+    exportGenerating:'Génération en cours...',
+    exportDone:'Export terminé !',
+    inviteCoAdmin:'Inviter co-animateur',
+    coAdminEmail:'E-mail du co-animateur',
+    coAdmins:'Co-animateurs',
+    addCoAdmin:'Ajouter',
+    removeCoAdmin:'Retirer',
+    coAdminAdded:'Co-animateur ajouté',
+    coAdminRemoved:'Co-animateur retiré',
+    coAdminHint:'Les co-animateurs peuvent animer cette session depuis leur propre compte.',
   },
   en: {
     appTitle:'CrisisHub', appSubtitle:'Cyber crisis simulator',
@@ -178,6 +197,25 @@ const T = {
     allTeams:'All teams',
     noPlayerPosts:'No player posts yet',
     teamActivity:'Team activity',
+    export:'Export',
+    exportTitle:'Export & Report',
+    exportPDF:'Export PDF',
+    exportCSV:'Export CSV',
+    exportImg:'Capture chart',
+    exportReportFull:'Full report',
+    exportSectionMonitoring:'Monitoring charts',
+    exportSectionPlayers:'Player posts',
+    exportSectionInjections:'Injection timeline',
+    exportGenerating:'Generating...',
+    exportDone:'Export complete!',
+    inviteCoAdmin:'Invite co-facilitator',
+    coAdminEmail:'Co-facilitator email',
+    coAdmins:'Co-facilitators',
+    addCoAdmin:'Add',
+    removeCoAdmin:'Remove',
+    coAdminAdded:'Co-facilitator added',
+    coAdminRemoved:'Co-facilitator removed',
+    coAdminHint:'Co-facilitators can run this session from their own account.',
   }
 };
 function t(k){ return (T[STATE.lang]&&T[STATE.lang][k])||k; }
@@ -362,13 +400,18 @@ function checkInjections(){
   room.injections.forEach(inj=>{
     if(!inj.published && parseFloat(inj.scheduledAt)<=elMin){
       inj.published=true;
+      const bi=parseInt(inj.botIntensity)||1;
+      // Amplification selon bot intensity : 1=faible, 5=viral
+      const likeMult=[0,5,20,80,250,600][bi]||5;
+      const shareMult=[0,2,8,30,100,250][bi]||2;
       STATE.publishedPosts.unshift({
         id:'p_'+Date.now()+'_'+Math.random().toString(36).slice(2),
         platform:inj.platform, account:inj.account,
         content:STATE.lang==='en'&&inj.contentEN?inj.contentEN:inj.content,
-        mediaType:inj.mediaType, botIntensity:inj.botIntensity,
+        mediaType:inj.mediaType, botIntensity:bi,
         timestamp:Date.now(),
-        likes:Math.floor(Math.random()*20), shares:Math.floor(Math.random()*10),
+        likes:Math.floor(Math.random()*likeMult),
+        shares:Math.floor(Math.random()*shareMult),
         replies:[], type:'injection',
       });
       changed=true;
@@ -876,13 +919,17 @@ function doFlashPublish(id){
   const room=getRoom(); if(!room) return;
   const inj=room.injections.find(i=>i.id===id); if(!inj) return;
   inj.published=true;
+  const bi=parseInt(inj.botIntensity)||1;
+  const likeMult=[0,5,20,80,250,600][bi]||5;
+  const shareMult=[0,2,8,30,100,250][bi]||2;
   STATE.publishedPosts.unshift({
     id:'p_'+Date.now()+'_'+Math.random().toString(36).slice(2),
     platform:inj.platform, account:inj.account,
     content:STATE.lang==='en'&&inj.contentEN?inj.contentEN:inj.content,
-    mediaType:inj.mediaType, botIntensity:inj.botIntensity,
+    mediaType:inj.mediaType, botIntensity:bi,
     timestamp:Date.now(),
-    likes:Math.floor(Math.random()*20), shares:Math.floor(Math.random()*10),
+    likes:Math.floor(Math.random()*likeMult),
+    shares:Math.floor(Math.random()*shareMult),
     replies:[], type:'injection',
   });
   savePosts(); // sync cross-tab immédiat
@@ -1158,7 +1205,11 @@ function renderAdminPage(){
   return renderRoomDashboard(room);
 }
 function renderRoomsPage(){
-  const rooms=STATE.rooms.filter(r=>r.ownerId===STATE.currentUser.email);
+  const myEmail=(STATE.currentUser.email||'').toLowerCase();
+  // Salons dont je suis propriétaire OU co-animateur
+  const ownRooms=STATE.rooms.filter(r=>r.ownerId===myEmail);
+  const coRooms=STATE.rooms.filter(r=>r.ownerId!==myEmail&&(r.coAdmins||[]).map(e=>e.toLowerCase()).includes(myEmail));
+  const allRooms=[...ownRooms,...coRooms];
   return `
   <div class="min-h-screen bg-gray-50 flex flex-col overflow-y-auto">
     <header class="wave-gradient text-white px-6 py-4 flex items-center justify-between shadow-lg flex-shrink-0">
@@ -1182,21 +1233,24 @@ function renderRoomsPage(){
           class="wave-gradient text-white font-semibold px-6 py-2.5 rounded-xl hover:opacity-90 shadow-lg flex items-center gap-2">
           + ${t('createRoom')}</button>
       </div>
-      ${rooms.length===0?`
+      ${allRooms.length===0?`
         <div class="bg-white rounded-2xl p-12 text-center shadow-sm border border-gray-100">
           <div class="text-5xl mb-4">🏠</div>
           <p class="text-gray-400 font-medium">${t('noRooms')}</p>
           <p class="text-gray-300 text-sm mt-1">Créez votre premier salon pour démarrer</p>
         </div>`:
-      `<div class="grid gap-4">${rooms.map(r=>`
+      `<div class="grid gap-4">${allRooms.map(r=>`
         <div class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 hover:shadow-md transition-all">
           <div class="flex items-center justify-between">
             <div>
-              <h3 class="font-bold text-indigo-900 text-lg">${r.name}</h3>
+              <h3 class="font-bold text-indigo-900 text-lg">${r.name}
+                ${r.ownerId!==myEmail?'<span class="ml-2 text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full font-semibold">co-animateur</span>':''}
+              </h3>
               <p class="text-gray-400 text-xs mt-1">
                 Créé le ${new Date(r.createdAt).toLocaleDateString('fr-FR')} •
                 ${(r.injections||[]).length} injections •
                 ${(r.teams||[]).length} ${(r.teams||[]).length<=1?t('player'):t('players')}
+                ${r.ownerId!==myEmail?`• Propriétaire : ${r.ownerId}`:''}
               </p>
             </div>
             <div class="flex items-center gap-3">
@@ -1234,6 +1288,7 @@ function renderRoomDashboard(room){
   else if(tab==='monitoring') tabHTML=renderMonitoringTab();
   else if(tab==='import') tabHTML=renderImportTab();
   else if(tab==='teams') tabHTML=renderTeamsTab(room);
+  else if(tab==='export') tabHTML=renderExportTab(room);
   else if(tab==='settings') tabHTML=renderSettingsTab(room);
 
   return `
@@ -1257,13 +1312,13 @@ function renderRoomDashboard(room){
           <div class="font-extrabold text-base font-mono">${fmt(sim.elapsed)}</div>
         </div>
         <!-- Controls -->
-        <div class="flex gap-1.5">
+        <div class="flex gap-1.5" id="timer-controls">
           ${!sim.running?
             `<button onclick="startTimer()" class="bg-green-500 hover:bg-green-400 text-white font-semibold px-3 py-1.5 rounded-xl text-xs transition-all">▶ ${sim.elapsed>0?t('resume'):t('play')}</button>`:
             `<button onclick="pauseTimer()" class="bg-yellow-500 hover:bg-yellow-400 text-white font-semibold px-3 py-1.5 rounded-xl text-xs transition-all">⏸ ${t('pause')}</button>`
           }
           <button onclick="stopTimer()" class="bg-red-500 hover:bg-red-400 text-white font-semibold px-3 py-1.5 rounded-xl text-xs transition-all">⏹ ${t('stop')}</button>
-          <select onchange="setSpeed(this.value)"
+          <select onchange="setSpeed(this.value)" id="speed-select"
             class="bg-white/20 border border-white/20 text-white text-xs rounded-xl px-2 py-1.5">
             <option value="1" ${sim.speed===1?'selected':''}>×1</option>
             <option value="2" ${sim.speed===2?'selected':''}>×2</option>
@@ -1293,7 +1348,7 @@ function renderRoomDashboard(room){
       </div>
       <span id="prog-pct" class="text-white/70 text-xs font-semibold w-10 text-right">${pct}%</span>
       <span class="text-white/50 text-xs">📊 ${pub}/${total}</span>
-      <span class="text-xs ${sim.running?'text-green-400 status-live':'text-white/40'}">${sim.running?'🟢 Live':'⚫ Stop'}</span>
+      <span id="live-indicator" class="text-xs ${sim.running?'text-green-400 status-live':'text-white/40'}">${sim.running?'🟢 Live':'⚫ Stop'}</span>
     </div>
     <!-- Nav -->
     <nav class="bg-indigo-900 px-4 py-1.5 flex gap-1 flex-shrink-0 overflow-x-auto">
@@ -1302,6 +1357,7 @@ function renderRoomDashboard(room){
       ${ntb('monitoring','📊',t('monitoring'))}
       ${ntb('import','📥',t('importExcel'))}
       ${ntb('teams','👥',t('teams'))}
+      ${ntb('export','📤',t('export'))}
       ${ntb('settings','⚙️',t('settings'))}
     </nav>
     <!-- Body -->
@@ -1337,18 +1393,41 @@ function renderTimerUI(){
   const sim=STATE.simulation;
   const max=sim.duration*60;
   const pct=max>0?Math.min(100,Math.round(sim.elapsed/max*100)):0;
+  // Chronomètre
   const td=document.getElementById('timer-display');
   if(td) td.innerHTML=`<div class="text-xs text-white/60">${t('elapsed')}</div><div class="font-extrabold text-base font-mono">${fmt(sim.elapsed)}</div>`;
+  // Barre de progression
   const pf=document.getElementById('prog-fill'); if(pf) pf.style.width=pct+'%';
   const pp=document.getElementById('prog-pct'); if(pp) pp.textContent=pct+'%';
+  // Compteur posts
+  const sc=document.getElementById('sim-count'); if(sc) sc.textContent=STATE.publishedPosts.length+' posts';
+  // ── Mise à jour bouton ▶/⏸ sans reconstruire tout le header ──
+  const ctrlZone=document.getElementById('timer-controls');
+  if(ctrlZone){
+    ctrlZone.innerHTML=`
+      ${!sim.running
+        ?`<button onclick="startTimer()" class="bg-green-500 hover:bg-green-400 text-white font-semibold px-3 py-1.5 rounded-xl text-xs transition-all">▶ ${sim.elapsed>0?t('resume'):t('play')}</button>`
+        :`<button onclick="pauseTimer()" class="bg-yellow-500 hover:bg-yellow-400 text-white font-semibold px-3 py-1.5 rounded-xl text-xs transition-all">⏸ ${t('pause')}</button>`}
+      <button onclick="stopTimer()" class="bg-red-500 hover:bg-red-400 text-white font-semibold px-3 py-1.5 rounded-xl text-xs transition-all">⏹ ${t('stop')}</button>
+      <select onchange="setSpeed(this.value)" id="speed-select"
+        class="bg-white/20 border border-white/20 text-white text-xs rounded-xl px-2 py-1.5">
+        <option value="1" ${sim.speed===1?'selected':''}>×1</option>
+        <option value="2" ${sim.speed===2?'selected':''}>×2</option>
+        <option value="4" ${sim.speed===4?'selected':''}>×4</option>
+        <option value="8" ${sim.speed===8?'selected':''}>×8</option>
+      </select>`;
+  }
+  // Indicateur Live/Stop
+  const liveEl=document.getElementById('live-indicator');
+  if(liveEl) liveEl.className=`text-xs ${sim.running?'text-green-400 status-live':'text-white/40'}`,
+             liveEl.textContent=sim.running?'🟢 Live':'⚫ Stop';
+  // Stats block
   const pub=publishedCount();
   const room=getRoom();
   const tot=room?(room.injections||[]).length:0;
-  const sc=document.getElementById('sim-count'); if(sc) sc.textContent=STATE.publishedPosts.length+' posts';
-  // Update stats block if visible
   const sb=document.getElementById('stats-block');
   if(sb) sb.innerHTML=renderStatsHTML(pub,tot);
-  // Refresh player-posts tab counter in real time
+  // Refresh onglet player-posts en temps réel
   if(STATE.adminTab==='player-posts' && room){
     const ppFeed=document.getElementById('admin-player-feed');
     if(ppFeed){
@@ -1777,7 +1856,72 @@ function renderSettingsTab(room){
         class="w-full wave-gradient text-white font-bold py-2.5 rounded-xl hover:opacity-90">
         💾 ${t('save')}</button>
     </div>
+
+    <!-- Co-animateurs -->
+    <div class="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm space-y-4">
+      <h4 class="font-bold text-indigo-900 text-sm flex items-center gap-2">👥 ${t('coAdmins')}</h4>
+      <p class="text-xs text-gray-400">${t('coAdminHint')}</p>
+      <!-- Ajouter co-animateur -->
+      <div class="flex gap-2">
+        <input id="s-coadmin-email" type="email" placeholder="prenom.nom@wavestone.com"
+          class="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+          onkeydown="if(event.key==='Enter')doAddCoAdmin()"/>
+        <button onclick="doAddCoAdmin()"
+          class="wave-gradient text-white text-xs font-bold px-4 py-2 rounded-xl hover:opacity-90">
+          + ${t('addCoAdmin')}</button>
+      </div>
+      <!-- Liste co-animateurs -->
+      <div id="coadmin-list" class="space-y-2">
+        ${renderCoAdminList(room)}
+      </div>
+    </div>
   </div>`;
+}
+function renderCoAdminList(room){
+  const coAdmins=room.coAdmins||[];
+  if(coAdmins.length===0){
+    return `<p class="text-xs text-gray-400 text-center py-2">Aucun co-animateur ajouté</p>`;
+  }
+  return coAdmins.map(email=>`
+    <div class="flex items-center justify-between bg-indigo-50 rounded-xl px-3 py-2">
+      <div class="flex items-center gap-2">
+        <div class="w-6 h-6 rounded-full bg-indigo-200 flex items-center justify-center text-xs font-bold text-indigo-700">
+          ${email[0].toUpperCase()}
+        </div>
+        <span class="text-sm font-medium text-indigo-900">${email}</span>
+      </div>
+      <button onclick="doRemoveCoAdmin('${email}')"
+        class="text-xs text-red-400 hover:text-red-600 transition-colors font-semibold">✕</button>
+    </div>`).join('');
+}
+function doAddCoAdmin(){
+  const room=getRoom(); if(!room) return;
+  const input=document.getElementById('s-coadmin-email');
+  if(!input) return;
+  const email=input.value.trim().toLowerCase();
+  if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){showToast('Email invalide','error');return;}
+  if(!email.endsWith('@wavestone.com')&&!email.endsWith('.com')){
+    // Accepter tout email valide (pas seulement @wavestone.com pour les co-admins)
+  }
+  if(!room.coAdmins) room.coAdmins=[];
+  if(room.coAdmins.includes(email)){showToast('Déjà co-animateur','warning');return;}
+  if(email===room.ownerId){showToast('C\'est déjà le propriétaire','warning');return;}
+  room.coAdmins.push(email);
+  input.value='';
+  saveState();
+  showToast(t('coAdminAdded'),'success');
+  // Rafraîchir la liste sans recharger l'onglet entier
+  const list=document.getElementById('coadmin-list');
+  if(list) list.innerHTML=renderCoAdminList(room);
+}
+function doRemoveCoAdmin(email){
+  const room=getRoom(); if(!room) return;
+  if(!room.coAdmins) return;
+  room.coAdmins=room.coAdmins.filter(e=>e!==email);
+  saveState();
+  showToast(t('coAdminRemoved'),'info');
+  const list=document.getElementById('coadmin-list');
+  if(list) list.innerHTML=renderCoAdminList(room);
 }
 function saveSettings(){
   const room=getRoom(); if(!room) return;
@@ -1807,6 +1951,7 @@ function setAdminTab(tab){
   else if(tab==='monitoring'){ c.innerHTML=renderMonitoringTab(); renderCharts(); }
   else if(tab==='import') c.innerHTML=renderImportTab();
   else if(tab==='teams') c.innerHTML=renderTeamsTab(room);
+  else if(tab==='export') c.innerHTML=renderExportTab(room);
   else if(tab==='settings') c.innerHTML=renderSettingsTab(room);
   // Update nav
   document.querySelectorAll('nav button').forEach(btn=>{
@@ -2151,9 +2296,15 @@ function renderAddInjModal(){
         </select>
       </div>
       <div>
-        <label class="block text-xs font-semibold text-gray-600 mb-1">${t('botIntensity')} (1-5)</label>
-        <input id="m-bots" type="number" min="1" max="5" value="2"
-          class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"/>
+        <label class="block text-xs font-semibold text-gray-600 mb-1">🤖 ${t('botIntensity')}</label>
+        <select id="m-bots" class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+          <option value="1">1 — Minimal (0-5 bots, silence quasi-total)</option>
+          <option value="2" selected>2 — Faible (5-15 bots, quelques réactions)</option>
+          <option value="3">3 — Modéré (15-50 bots, buzz naissant)</option>
+          <option value="4">4 — Élevé (50-200 bots, tendance virale)</option>
+          <option value="5">5 — Massif (200+ bots, storm médiatique)</option>
+        </select>
+        <p class="text-xs text-gray-400 mt-1">Simule l'amplification automatisée du post par des bots. Affecte les compteurs de likes/partages visibles.</p>
       </div>
     </div>
     <div class="flex gap-3 pt-1">
@@ -2176,6 +2327,301 @@ function submitAddInj(){
   });
   closeModal();
   showToast('Injection ajoutée ✓','success');
+}
+
+// ─── EXPORT TAB ───────────────────────────────────────────────
+function renderExportTab(room){
+  const injCount=(room.injections||[]).length;
+  const pubCount=publishedCount();
+  const noiseCount=STATE.publishedPosts.filter(p=>p.type==='noise').length;
+  const playerCount=STATE.playerPosts.length;
+  const teams=(room.teams||[]);
+  return `
+  <div class="space-y-5 max-w-2xl">
+    <div class="flex items-center justify-between">
+      <h3 class="font-bold text-indigo-900 text-lg">📤 ${t('exportTitle')}</h3>
+      <span class="text-xs text-gray-400">Exercice : <strong>${room.exerciseTitle||room.name}</strong></span>
+    </div>
+
+    <!-- Résumé rapide -->
+    <div class="grid grid-cols-4 gap-3">
+      <div class="bg-indigo-50 rounded-xl p-3 text-center">
+        <div class="text-2xl font-extrabold text-indigo-700">${pubCount}</div>
+        <div class="text-xs text-gray-500">Injections</div>
+      </div>
+      <div class="bg-orange-50 rounded-xl p-3 text-center">
+        <div class="text-2xl font-extrabold text-orange-500">${noiseCount}</div>
+        <div class="text-xs text-gray-500">Posts bruit</div>
+      </div>
+      <div class="bg-blue-50 rounded-xl p-3 text-center">
+        <div class="text-2xl font-extrabold text-blue-600">${playerCount}</div>
+        <div class="text-xs text-gray-500">Posts joueurs</div>
+      </div>
+      <div class="bg-green-50 rounded-xl p-3 text-center">
+        <div class="text-2xl font-extrabold text-green-600">${teams.length}</div>
+        <div class="text-xs text-gray-500">Équipes</div>
+      </div>
+    </div>
+
+    <!-- Actions d'export -->
+    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm divide-y divide-gray-50">
+
+      <!-- Rapport PDF complet -->
+      <div class="p-4 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-red-50 flex items-center justify-center text-xl">📄</div>
+          <div>
+            <div class="font-semibold text-indigo-900 text-sm">${t('exportReportFull')}</div>
+            <div class="text-xs text-gray-400">Synthèse complète : stats, timeline, posts joueurs</div>
+          </div>
+        </div>
+        <button onclick="exportFullPDF()"
+          class="wave-gradient text-white text-xs font-bold px-4 py-2 rounded-xl hover:opacity-90 whitespace-nowrap">
+          📄 ${t('exportPDF')}</button>
+      </div>
+
+      <!-- Export CSV posts joueurs -->
+      <div class="p-4 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-green-50 flex items-center justify-center text-xl">📊</div>
+          <div>
+            <div class="font-semibold text-indigo-900 text-sm">${t('exportSectionPlayers')}</div>
+            <div class="text-xs text-gray-400">${playerCount} posts — tableur .xlsx avec équipe, plateforme, contenu, horodatage</div>
+          </div>
+        </div>
+        <button onclick="exportPlayerPostsCSV()"
+          class="bg-green-600 hover:bg-green-500 text-white text-xs font-bold px-4 py-2 rounded-xl whitespace-nowrap">
+          📊 .xlsx</button>
+      </div>
+
+      <!-- Export CSV timeline injections -->
+      <div class="p-4 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-indigo-50 flex items-center justify-center text-xl">📋</div>
+          <div>
+            <div class="font-semibold text-indigo-900 text-sm">${t('exportSectionInjections')}</div>
+            <div class="text-xs text-gray-400">${injCount} injections — résumé de la timeline scénarisée</div>
+          </div>
+        </div>
+        <button onclick="exportInjectionsCSV()"
+          class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold px-4 py-2 rounded-xl whitespace-nowrap">
+          📋 .xlsx</button>
+      </div>
+
+      <!-- Capture graphiques individuels -->
+      <div class="p-4">
+        <div class="flex items-center gap-3 mb-3">
+          <div class="w-10 h-10 rounded-xl bg-purple-50 flex items-center justify-center text-xl">🖼️</div>
+          <div>
+            <div class="font-semibold text-indigo-900 text-sm">${t('exportSectionMonitoring')}</div>
+            <div class="text-xs text-gray-400">Capturez chaque graphique séparément en image PNG</div>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <button onclick="captureChart('chart-platform')"
+            class="bg-gray-50 hover:bg-indigo-50 border border-gray-200 hover:border-indigo-300 text-gray-700 text-xs font-semibold px-3 py-2 rounded-xl transition-all">
+            🍩 Plateforme</button>
+          <button onclick="captureChart('chart-volume')"
+            class="bg-gray-50 hover:bg-indigo-50 border border-gray-200 hover:border-indigo-300 text-gray-700 text-xs font-semibold px-3 py-2 rounded-xl transition-all">
+            📊 Volume</button>
+          <button onclick="captureChart('chart-activity')"
+            class="bg-gray-50 hover:bg-indigo-50 border border-gray-200 hover:border-indigo-300 text-gray-700 text-xs font-semibold px-3 py-2 rounded-xl transition-all">
+            📈 Activité</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Note -->
+    <p class="text-xs text-gray-400 text-center">
+      💡 Pour exporter les graphiques, ouvrez d'abord l'onglet Monitoring pour les générer, puis revenez ici.
+    </p>
+  </div>`;
+}
+
+// ─── EXPORT FUNCTIONS ─────────────────────────────────────────
+function exportPlayerPostsCSV(){
+  if(!STATE.playerPosts.length){showToast('Aucun post joueur à exporter','warning');return;}
+  const room=getRoom();
+  const rows=[['Équipe','Plateforme','Contenu','Horodatage','Likes','Partages','Réponses']];
+  STATE.playerPosts.forEach(p=>{
+    rows.push([
+      p.account,p.platform,p.content,
+      new Date(p.timestamp).toLocaleString('fr-FR'),
+      p.likes||0,p.shares||0,(p.replies||[]).length
+    ]);
+  });
+  const ws=XLSX.utils.aoa_to_sheet(rows);
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,ws,'Posts Joueurs');
+  const fname=`CrisisHub_PlayerPosts_${(room&&room.name)||'export'}_${new Date().toISOString().slice(0,10)}.xlsx`;
+  XLSX.writeFile(wb,fname);
+  showToast(t('exportDone'),'success');
+}
+
+function exportInjectionsCSV(){
+  const room=getRoom(); if(!room) return;
+  const rows=[['Minute','Plateforme','Compte','Contenu FR','Contenu EN','Type média','Bot Intensity','Publié']];
+  (room.injections||[]).sort((a,b)=>parseFloat(a.scheduledAt)-parseFloat(b.scheduledAt)).forEach(inj=>{
+    rows.push([
+      inj.scheduledAt,inj.platform,inj.account,inj.content,inj.contentEN||'',
+      inj.mediaType,inj.botIntensity,inj.published?'Oui':'Non'
+    ]);
+  });
+  const ws=XLSX.utils.aoa_to_sheet(rows);
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,ws,'Timeline');
+  const fname=`CrisisHub_Timeline_${room.name}_${new Date().toISOString().slice(0,10)}.xlsx`;
+  XLSX.writeFile(wb,fname);
+  showToast(t('exportDone'),'success');
+}
+
+function captureChart(chartId){
+  // S'assurer que le monitoring est actif
+  const canvas=document.getElementById(chartId);
+  if(!canvas){
+    showToast('Ouvrez d\'abord l\'onglet Monitoring pour générer les graphiques','warning');
+    return;
+  }
+  const title={'chart-platform':'Plateforme','chart-volume':'Volume_Temporel','chart-activity':'Activite_Joueurs'}[chartId]||chartId;
+  const link=document.createElement('a');
+  link.download=`CrisisHub_Chart_${title}_${new Date().toISOString().slice(0,10)}.png`;
+  link.href=canvas.toDataURL('image/png');
+  link.click();
+  showToast('📸 Graphique exporté !','success');
+}
+
+async function exportFullPDF(){
+  const room=getRoom();
+  if(typeof jspdf==='undefined'&&typeof window.jspdf==='undefined'){
+    showToast('Librairie PDF non chargée, réessayez dans 2s','warning');return;
+  }
+  showToast(t('exportGenerating'),'info');
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation:'portrait', unit:'mm', format:'a4' });
+  const W=210, margin=15;
+  let y=margin;
+  const lh=6; // line height
+  const colPurple=[69,29,199], colDark=[37,16,107], colGray=[100,100,100];
+
+  // ── Titre ──
+  doc.setFillColor(...colDark);
+  doc.rect(0,0,W,30,'F');
+  doc.setTextColor(255,255,255);
+  doc.setFontSize(18); doc.setFont('helvetica','bold');
+  doc.text('CrisisHub — Rapport d\'exercice',margin,18);
+  doc.setFontSize(9); doc.setFont('helvetica','normal');
+  doc.text(`${room?room.exerciseTitle||room.name:'Exercice'} • ${new Date().toLocaleDateString('fr-FR')}`,margin,25);
+  y=38;
+
+  // ── Résumé stats ──
+  doc.setTextColor(...colDark);
+  doc.setFontSize(12); doc.setFont('helvetica','bold');
+  doc.text('Résumé de la session',margin,y); y+=7;
+
+  const stats=[
+    ['Injections publiées', publishedCount()],
+    ['Posts de bruit',STATE.publishedPosts.filter(p=>p.type==='noise').length],
+    ['Posts joueurs',STATE.playerPosts.length],
+    ['Équipes participantes',(room&&room.teams||[]).length],
+    ['Durée exercice',`${room&&room.duration||60} min`],
+    ['Type d\'attaque',room&&room.attackType?t('attackTypes')[room.attackType]:'Générique'],
+  ];
+  stats.forEach(([k,v],i)=>{
+    const col=i%2===0?[248,246,255]:[255,255,255];
+    doc.setFillColor(...col);
+    doc.rect(margin,y-3,W-2*margin,lh+1,'F');
+    doc.setFontSize(9); doc.setFont('helvetica','normal'); doc.setTextColor(...colGray);
+    doc.text(String(k),margin+2,y+2);
+    doc.setFont('helvetica','bold'); doc.setTextColor(...colDark);
+    doc.text(String(v),W-margin-2,y+2,{align:'right'});
+    y+=lh+1;
+  });
+  y+=5;
+
+  // ── Graphique plateforme (si disponible) ──
+  const cpCanvas=document.getElementById('chart-platform');
+  const cvCanvas=document.getElementById('chart-volume');
+  if(cpCanvas||cvCanvas){
+    doc.setFontSize(12); doc.setFont('helvetica','bold'); doc.setTextColor(...colDark);
+    doc.text('Monitoring',margin,y); y+=5;
+    let imgX=margin;
+    if(cpCanvas){
+      try{
+        const img=cpCanvas.toDataURL('image/png');
+        doc.addImage(img,'PNG',imgX,y,80,50);
+        imgX+=85;
+      }catch(e){}
+    }
+    if(cvCanvas){
+      try{
+        const img=cvCanvas.toDataURL('image/png');
+        doc.addImage(img,'PNG',imgX,y,80,50);
+      }catch(e){}
+    }
+    y+=55;
+  }
+
+  // ── Timeline injections ──
+  if(room&&room.injections&&room.injections.length){
+    if(y>240){doc.addPage();y=margin;}
+    doc.setFontSize(12); doc.setFont('helvetica','bold'); doc.setTextColor(...colDark);
+    doc.text('Timeline des injections',margin,y); y+=6;
+    const hdr=['Min','Plateforme','Compte','Contenu (extrait)','Bots','Publié'];
+    const colW=[12,22,30,72,12,14];
+    // Header
+    doc.setFillColor(...colPurple); doc.rect(margin,y-3,W-2*margin,6,'F');
+    doc.setTextColor(255,255,255); doc.setFontSize(7); doc.setFont('helvetica','bold');
+    let cx=margin+1;
+    hdr.forEach((h,i)=>{doc.text(h,cx,y+1);cx+=colW[i];});
+    y+=5;
+    doc.setFont('helvetica','normal'); doc.setTextColor(50,50,50);
+    const sorted=(room.injections||[]).sort((a,b)=>parseFloat(a.scheduledAt)-parseFloat(b.scheduledAt));
+    sorted.forEach((inj,idx)=>{
+      if(y>270){doc.addPage();y=margin;}
+      const bg=idx%2===0?[248,246,255]:[255,255,255];
+      doc.setFillColor(...bg); doc.rect(margin,y-3,W-2*margin,5.5,'F');
+      doc.setFontSize(6.5);
+      const vals=[inj.scheduledAt,inj.platform,inj.account,(inj.content||'').slice(0,40),inj.botIntensity,inj.published?'✓':'·'];
+      let cx2=margin+1;
+      vals.forEach((v,i)=>{doc.text(String(v),cx2,y+0.5);cx2+=colW[i];});
+      y+=5.5;
+    });
+    y+=5;
+  }
+
+  // ── Posts joueurs ──
+  if(STATE.playerPosts.length){
+    if(y>230){doc.addPage();y=margin;}
+    doc.setFontSize(12); doc.setFont('helvetica','bold'); doc.setTextColor(...colDark);
+    doc.text('Posts des équipes',margin,y); y+=6;
+    doc.setFontSize(7); doc.setFont('helvetica','normal');
+    STATE.playerPosts.slice(0,50).forEach((p,idx)=>{
+      if(y>270){doc.addPage();y=margin;}
+      const bg=idx%2===0?[240,248,255]:[255,255,255];
+      doc.setFillColor(...bg); doc.rect(margin,y-3,W-2*margin,7.5,'F');
+      doc.setTextColor(...colPurple); doc.setFont('helvetica','bold');
+      doc.text(`${p.account} [${p.platform}]`,margin+1,y+0.5);
+      doc.setTextColor(80,80,80); doc.setFont('helvetica','normal');
+      doc.text(new Date(p.timestamp).toLocaleTimeString('fr-FR'),W-margin-2,y+0.5,{align:'right'});
+      y+=4;
+      doc.setTextColor(50,50,50);
+      const lines=doc.splitTextToSize((p.content||'').slice(0,120),W-2*margin-4);
+      doc.text(lines[0]||'',margin+1,y+0.5);
+      y+=5;
+    });
+  }
+
+  // ── Footer ──
+  const pageCount=doc.getNumberOfPages();
+  for(let i=1;i<=pageCount;i++){
+    doc.setPage(i);
+    doc.setFontSize(7); doc.setTextColor(180,180,180);
+    doc.text(`CrisisHub © Wavestone — Page ${i}/${pageCount}`,W/2,297-5,{align:'center'});
+  }
+
+  const fname=`CrisisHub_Rapport_${(room&&room.name)||'exercice'}_${new Date().toISOString().slice(0,10)}.pdf`;
+  doc.save(fname);
+  showToast(t('exportDone'),'success');
 }
 
 // ─── INIT ─────────────────────────────────────────────────────
