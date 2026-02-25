@@ -1476,10 +1476,6 @@ function renderAuthPage(){
   </div>`;
 }
 function attachAuthEvents(){
-  [['reg-email','reg-name','reg-pw','reg-pw2'],submitRegister],
-  [['login-email','login-pw'],submitLogin],
-  // guest events handled inline
-  ; // done inline with onkeydown fallback below
   document.querySelectorAll('input').forEach(el=>{
     el.addEventListener('keydown',e=>{
       if(e.key!=='Enter') return;
