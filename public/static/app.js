@@ -2760,12 +2760,14 @@ function renderPostCard(post, isAdmin=false){
   const color  = pColor(post.platform);
   const bgStyle= pBg(post.platform);
   const logo   = pSvg(post.platform, 13);
-  // Badge de type
-  const tag = post.type==='noise'
-    ? `<span class="post-tag-noise">🤖 bruit</span>`
-    : post.type==='player'
-    ? `<span class="post-tag-player">👤 joueur</span>`
-    : `<span class="post-tag-inj">📌 inj.</span>`;
+  // Badge de type — visible uniquement en vue admin
+  const tag = isAdmin
+    ? (post.type==='noise'
+        ? `<span class="post-tag-noise">🤖 bruit</span>`
+        : post.type==='player'
+        ? `<span class="post-tag-player">👤 joueur</span>`
+        : `<span class="post-tag-inj">📌 inj.</span>`)
+    : '';
   // Initiales pour l'avatar
   const initials = (post.account||'?').replace(/^@/,'').slice(0,2).toUpperCase();
   // Replies
