@@ -954,12 +954,18 @@ function doLogout(){
 }
 
 // ─── ROOMS ───────────────────────────────────────────────────
-function doCreateRoom(name){
-  if(!name.trim()) return;
+function doCreateRoom(name, customCode){
+  if(!name.trim()){ showToast('Nom du salon requis','error'); return; }
+  const code=(customCode||'').trim().toUpperCase().replace(/[^A-Z0-9-]/g,'');
+  if(!code){ showToast('Code du salon requis','error'); return; }
+  // Vérifier unicité du code
+  if(STATE.rooms.find(r=>r.inviteCode===code)){
+    showToast('Ce code est déjà utilisé par un autre salon','error'); return;
+  }
   const idx=STATE.rooms.length+1;
   const room={
     id:'room_'+idx+'_'+Date.now(),
-    inviteCode:genRoomCode(idx),
+    inviteCode:code,
     name:name.trim(), exerciseTitle:name.trim(),
     ownerId:STATE.currentUser.email,
     createdAt:Date.now(),
@@ -2365,6 +2371,16 @@ function renderSettingsTab(room){
         <input id="s-title" type="text" value="${room.exerciseTitle||room.name}"
           class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"/>
       </div>
+      <!-- Code d'invitation éditable -->
+      <div>
+        <label class="block text-xs font-semibold text-gray-600 mb-1">🔑 Code d'invitation
+          <span class="ml-1 bg-indigo-100 text-indigo-600 text-xs px-2 py-0.5 rounded-full font-mono">${room.inviteCode}</span>
+        </label>
+        <input id="s-invite-code" type="text" value="${room.inviteCode}"
+          class="w-full border border-indigo-200 bg-indigo-50 rounded-xl px-4 py-3 text-sm font-bold text-indigo-700 uppercase focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+          oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9-]/g,'')"/>
+        <p class="text-xs text-gray-400 mt-1">⚠️ Modifier ce code déconnectera les joueurs qui l'utilisaient.</p>
+      </div>
       <div>
         <label class="block text-xs font-semibold text-gray-600 mb-1">${t('duration')}</label>
         <input id="s-duration" type="number" min="5" max="480" value="${room.duration||60}"
@@ -2488,14 +2504,23 @@ function saveSettings(){
   const sn=document.getElementById('s-noise');
   const spw=document.getElementById('s-room-pw');
   const sat=document.getElementById('s-attack-type');
+  const sic=document.getElementById('s-invite-code');
   if(st) room.exerciseTitle=st.value.trim()||room.name;
   if(sd){ room.duration=parseInt(sd.value)||60; STATE.simulation.duration=room.duration; }
   if(sn) room.noiseIntensity=parseInt(sn.value)||2;
-  if(spw!==null) room.password=(spw.value||'').trim();
+  if(spw!==null&&spw) room.password=(spw.value||'').trim();
   if(sat) room.attackType=sat.value||'generic';
+  // Mise à jour du code d'invitation
+  if(sic){
+    const newCode=sic.value.trim().toUpperCase().replace(/[^A-Z0-9-]/g,'');
+    if(newCode && newCode!==room.inviteCode){
+      const conflict=STATE.rooms.find(r=>r.id!==room.id&&r.inviteCode===newCode);
+      if(conflict){ showToast('Ce code est déjà utilisé par un autre salon','error'); return; }
+      room.inviteCode=newCode;
+    }
+  }
   saveState();
   showToast(t('save')+' ✓','success');
-  // Rafraîchir l'onglet pour afficher le badge de protection et le type d'attaque
   setAdminTab('settings');
 }
 
@@ -2792,6 +2817,8 @@ function openCreateRoomModal(){ STATE.modal='createRoom'; renderModal(); }
 function openAddInjModal(){ STATE.modal='addInj'; renderModal(); }
 
 function renderCreateRoomModal(){
+  // Proposer un code par défaut basé sur l'index
+  const suggestedCode='EX-'+String(STATE.rooms.length+1).padStart(3,'0');
   return `
   <h3 class="text-lg font-extrabold text-indigo-900 mb-5">🏠 ${t('createRoom')}</h3>
   <div class="space-y-4">
@@ -2800,6 +2827,14 @@ function renderCreateRoomModal(){
       <input id="m-room-name" type="text" placeholder="Exercice cyber Q1 2025"
         class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
         onkeydown="if(event.key==='Enter')submitCreateRoom()"/>
+    </div>
+    <div>
+      <label class="block text-xs font-semibold text-gray-600 mb-1">🔑 Code d'invitation <span class="text-gray-400 font-normal">(partagez-le aux joueurs)</span></label>
+      <input id="m-room-code" type="text" value="${suggestedCode}" placeholder="EX-001"
+        class="w-full border border-indigo-200 bg-indigo-50 rounded-xl px-4 py-3 text-sm font-bold text-indigo-700 uppercase focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+        oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9-]/g,'')"
+        onkeydown="if(event.key==='Enter')submitCreateRoom()"/>
+      <p class="text-xs text-gray-400 mt-1">Lettres, chiffres et tirets uniquement. Modifiable à tout moment dans Paramètres.</p>
     </div>
     <div class="flex gap-3">
       <button onclick="submitCreateRoom()"
@@ -2810,8 +2845,9 @@ function renderCreateRoomModal(){
   </div>`;
 }
 function submitCreateRoom(){
-  const v=(document.getElementById('m-room-name')||{}).value||'';
-  doCreateRoom(v);
+  const name=(document.getElementById('m-room-name')||{}).value||'';
+  const code=(document.getElementById('m-room-code')||{}).value||'';
+  doCreateRoom(name, code);
 }
 
 function renderAddInjModal(){
@@ -2991,7 +3027,7 @@ function renderExportTab(room){
 
     <!-- Note -->
     <p class="text-xs text-gray-400 text-center">
-      💡 Pour exporter les graphiques, ouvrez d'abord l'onglet Monitoring pour les générer, puis revenez ici.
+      💡 Les graphiques sont générés automatiquement à l'export — pas besoin d'aller dans Monitoring au préalable.
     </p>
   </div>`;
 }
@@ -3034,31 +3070,123 @@ function exportInjectionsCSV(){
 }
 
 function captureChart(chartId){
-  // S'assurer que le monitoring est actif
-  const canvas=document.getElementById(chartId);
-  if(!canvas){
-    showToast('Ouvrez d\'abord l\'onglet Monitoring pour générer les graphiques','warning');
+  const title={'chart-platform':'Plateforme','chart-volume':'Volume_Temporel','chart-activity':'Activite_Joueurs'}[chartId]||chartId;
+  // Si le canvas est déjà dans le DOM (onglet Monitoring actif), on l'utilise directement
+  const existing=document.getElementById(chartId);
+  if(existing && existing._ch){
+    const link=document.createElement('a');
+    link.download=`CrisisHub_Chart_${title}_${new Date().toISOString().slice(0,10)}.png`;
+    link.href=existing.toDataURL('image/png');
+    link.click();
+    showToast('📸 Graphique exporté !','success');
     return;
   }
-  const title={'chart-platform':'Plateforme','chart-volume':'Volume_Temporel','chart-activity':'Activite_Joueurs'}[chartId]||chartId;
-  const link=document.createElement('a');
-  link.download=`CrisisHub_Chart_${title}_${new Date().toISOString().slice(0,10)}.png`;
-  link.href=canvas.toDataURL('image/png');
-  link.click();
-  showToast('📸 Graphique exporté !','success');
+  // Sinon : générer les charts en offscreen puis capturer
+  showToast('Génération du graphique...','info');
+  renderChartsOffscreen().then(imgs=>{
+    const idx={'chart-platform':0,'chart-volume':1,'chart-activity':2}[chartId]??0;
+    const dataUrl=imgs[idx];
+    if(!dataUrl){ showToast('Erreur génération graphique','error'); return; }
+    const link=document.createElement('a');
+    link.download=`CrisisHub_Chart_${title}_${new Date().toISOString().slice(0,10)}.png`;
+    link.href=dataUrl;
+    link.click();
+    showToast('📸 Graphique exporté !','success');
+  });
+}
+
+// Render les 3 charts dans un div offscreen et retourne leurs dataURLs
+function renderChartsOffscreen(){
+  return new Promise(resolve=>{
+    const room=getRoom();
+    // Supprimer conteneur précédent si existant
+    const old=document.getElementById('offscreen-charts');
+    if(old) old.remove();
+    // Créer un conteneur hors-écran
+    const wrap=document.createElement('div');
+    wrap.id='offscreen-charts';
+    wrap.style.cssText='position:fixed;top:-9999px;left:-9999px;width:500px;height:800px;visibility:hidden;';
+    wrap.innerHTML=`
+      <canvas id="oc-platform" width="300" height="220"></canvas>
+      <canvas id="oc-volume" width="450" height="220"></canvas>
+      <canvas id="oc-activity" width="450" height="160"></canvas>`;
+    document.body.appendChild(wrap);
+    // Laisser le DOM se mettre à jour
+    requestAnimationFrame(()=>{
+      setTimeout(()=>{
+        try{
+          const allPosts=[...STATE.publishedPosts,...STATE.playerPosts];
+          const platforms=['X','Facebook','Instagram','Reddit'];
+          const pCounts=platforms.map(p=>allPosts.filter(x=>x.platform===p).length);
+          const pColors=['#000000','#1877F2','#E4405F','#FF4500'];
+          const durationMin=(room&&room.duration)||60;
+          const binSize=computeBinSize(durationMin);
+          const nBins=Math.ceil(durationMin/binSize);
+          const binLabels=Array.from({length:nBins},(_,i)=>i*binSize+'min');
+          const startT=STATE.simulation.startTime||(Date.now()-STATE.simulation.elapsed*1000);
+          const injectBins=new Array(nBins).fill(0);
+          const noiseBins=new Array(nBins).fill(0);
+          const playerBins=new Array(nBins).fill(0);
+          allPosts.forEach(p=>{
+            const elMin=Math.floor(((p.timestamp-startT)/1000)/60);
+            const bi=Math.min(Math.floor(elMin/binSize),nBins-1);
+            if(bi>=0){
+              if(p.type==='injection') injectBins[bi]++;
+              else if(p.type==='noise') noiseBins[bi]++;
+              else playerBins[bi]++;
+            }
+          });
+          // Chart 1 : Plateforme (doughnut)
+          const cp=document.getElementById('oc-platform');
+          new Chart(cp,{type:'doughnut',data:{
+            labels:platforms,datasets:[{data:pCounts,backgroundColor:pColors,borderWidth:2,borderColor:'#fff'}]
+          },options:{responsive:false,plugins:{legend:{position:'bottom',labels:{font:{size:10}}}}}});
+          // Chart 2 : Volume (bar)
+          const cv=document.getElementById('oc-volume');
+          new Chart(cv,{type:'bar',data:{
+            labels:binLabels,
+            datasets:[
+              {label:'Injections',data:injectBins,backgroundColor:'#451DC7'},
+              {label:'Bruit',data:noiseBins,backgroundColor:'#F59E0B'},
+            ]
+          },options:{responsive:false,scales:{x:{ticks:{font:{size:9}}},y:{beginAtZero:true,ticks:{stepSize:1}}},plugins:{legend:{position:'top',labels:{font:{size:10}}}}}});
+          // Chart 3 : Activité (line)
+          const ca=document.getElementById('oc-activity');
+          new Chart(ca,{type:'line',data:{
+            labels:binLabels,
+            datasets:[{label:'Posts joueurs',data:playerBins,borderColor:'#451DC7',backgroundColor:'rgba(69,29,199,0.08)',fill:true,tension:0.4,pointRadius:3}]
+          },options:{responsive:false,scales:{x:{ticks:{font:{size:9}}},y:{beginAtZero:true,ticks:{stepSize:1}}},plugins:{legend:{position:'top',labels:{font:{size:10}}}}}});
+          // Laisser Chart.js dessiner
+          setTimeout(()=>{
+            const imgs=[cp.toDataURL('image/png'),cv.toDataURL('image/png'),ca.toDataURL('image/png')];
+            wrap.remove();
+            resolve(imgs);
+          },300);
+        }catch(e){
+          console.error('renderChartsOffscreen error',e);
+          wrap.remove();
+          resolve([null,null,null]);
+        }
+      },50);
+    });
+  });
 }
 
 async function exportFullPDF(){
   const room=getRoom();
-  if(typeof jspdf==='undefined'&&typeof window.jspdf==='undefined'){
+  if(typeof window.jspdf==='undefined'){
     showToast('Librairie PDF non chargée, réessayez dans 2s','warning');return;
   }
   showToast(t('exportGenerating'),'info');
+
+  // Générer les charts en offscreen
+  const chartImgs = await renderChartsOffscreen();
+
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation:'portrait', unit:'mm', format:'a4' });
   const W=210, margin=15;
   let y=margin;
-  const lh=6; // line height
+  const lh=6;
   const colPurple=[69,29,199], colDark=[37,16,107], colGray=[100,100,100];
 
   // ── Titre ──
@@ -3068,7 +3196,7 @@ async function exportFullPDF(){
   doc.setFontSize(18); doc.setFont('helvetica','bold');
   doc.text('CrisisHub — Rapport d\'exercice',margin,18);
   doc.setFontSize(9); doc.setFont('helvetica','normal');
-  doc.text(`${room?room.exerciseTitle||room.name:'Exercice'} • ${new Date().toLocaleDateString('fr-FR')}`,margin,25);
+  doc.text(`${room?room.exerciseTitle||room.name:'Exercice'} • Code: ${room?room.inviteCode:''} • ${new Date().toLocaleDateString('fr-FR')}`,margin,25);
   y=38;
 
   // ── Résumé stats ──
@@ -3096,37 +3224,36 @@ async function exportFullPDF(){
   });
   y+=5;
 
-  // ── Graphique plateforme (si disponible) ──
-  const cpCanvas=document.getElementById('chart-platform');
-  const cvCanvas=document.getElementById('chart-volume');
-  if(cpCanvas||cvCanvas){
-    doc.setFontSize(12); doc.setFont('helvetica','bold'); doc.setTextColor(...colDark);
-    doc.text('Monitoring',margin,y); y+=5;
-    let imgX=margin;
-    if(cpCanvas){
-      try{
-        const img=cpCanvas.toDataURL('image/png');
-        doc.addImage(img,'PNG',imgX,y,80,50);
-        imgX+=85;
-      }catch(e){}
-    }
-    if(cvCanvas){
-      try{
-        const img=cvCanvas.toDataURL('image/png');
-        doc.addImage(img,'PNG',imgX,y,80,50);
-      }catch(e){}
-    }
-    y+=55;
+  // ── Graphiques monitoring ──
+  if(y>200){doc.addPage();y=margin;}
+  doc.setFontSize(12); doc.setFont('helvetica','bold'); doc.setTextColor(...colDark);
+  doc.text('Monitoring — Répartition & Volumes',margin,y); y+=5;
+
+  // Ligne 1 : Plateforme (carré) + Volume (large)
+  const [imgPlatform, imgVolume, imgActivity] = chartImgs;
+  let chartY=y;
+  if(imgPlatform){
+    try{ doc.addImage(imgPlatform,'PNG',margin,chartY,55,44); }catch(e){}
   }
+  if(imgVolume){
+    try{ doc.addImage(imgVolume,'PNG',margin+60,chartY,125,44); }catch(e){}
+  }
+  y=chartY+48;
+
+  // Ligne 2 : Activité joueurs (pleine largeur)
+  if(imgActivity){
+    try{ doc.addImage(imgActivity,'PNG',margin,y,W-2*margin,35); }catch(e){}
+    y+=39;
+  }
+  y+=5;
 
   // ── Timeline injections ──
   if(room&&room.injections&&room.injections.length){
-    if(y>240){doc.addPage();y=margin;}
+    if(y>230){doc.addPage();y=margin;}
     doc.setFontSize(12); doc.setFont('helvetica','bold'); doc.setTextColor(...colDark);
     doc.text('Timeline des injections',margin,y); y+=6;
     const hdr=['Min','Plateforme','Compte','Contenu (extrait)','Bots','Publié'];
     const colW=[12,22,30,72,12,14];
-    // Header
     doc.setFillColor(...colPurple); doc.rect(margin,y-3,W-2*margin,6,'F');
     doc.setTextColor(255,255,255); doc.setFontSize(7); doc.setFont('helvetica','bold');
     let cx=margin+1;
