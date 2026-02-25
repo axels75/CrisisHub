@@ -1222,15 +1222,99 @@ function doSavePreTeam(idx){
   setAdminTab('teams');
 }
 function doDeletePreTeam(idx){
-  if(!confirm(t('teamDeleted')+'?')) return;
+  if(!confirm('Supprimer cette équipe ?')) return;
   const room=getRoom(); if(!room||!room.preTeams) return;
   room.preTeams.splice(idx,1);
+  // Mise à jour des preTeamIdx dans les équipes connectées
+  (room.teams||[]).forEach(tm=>{
+    if(tm.preTeamIdx===idx) tm.preTeamIdx=undefined;
+    else if(tm.preTeamIdx>idx) tm.preTeamIdx--;
+  });
   saveState();
   showToast(t('teamDeleted'),'success');
   setAdminTab('teams');
 }
 
-// Télécharger template Excel participants
+// Ouvrir formulaire fusion
+function openMergeTeamForm(idx){
+  document.querySelectorAll('[id^="merge-preteam-"]').forEach(el=>el.classList.add('hidden'));
+  document.querySelectorAll('[id^="edit-preteam-"]').forEach(el=>el.classList.add('hidden'));
+  const el=document.getElementById('merge-preteam-'+idx);
+  if(el) el.classList.remove('hidden');
+}
+function closeMergeTeamForm(idx){
+  const el=document.getElementById('merge-preteam-'+idx);
+  if(el) el.classList.add('hidden');
+}
+// Fusionner deux équipes pré-créées : idx → targetIdx (target absorbe idx)
+function doMergePreTeams(idx){
+  const room=getRoom(); if(!room||!room.preTeams) return;
+  const selEl=document.getElementById('merge-target-'+idx);
+  const targetIdx=parseInt(selEl?.value??'-1');
+  if(isNaN(targetIdx)||targetIdx<0||targetIdx===idx){ showToast('Sélectionnez une équipe cible','error'); return; }
+  const src=room.preTeams[idx];
+  const tgt=room.preTeams[targetIdx];
+  // Fusionner emails
+  (src.emails||[]).forEach(em=>{ if(!(tgt.emails||[]).includes(em)) tgt.emails.push(em); });
+  // Rediriger les connexions
+  (room.teams||[]).forEach(tm=>{ if(tm.preTeamIdx===idx){ tm.preTeamIdx=targetIdx; tm.name=tgt.name; } });
+  // Supprimer src
+  room.preTeams.splice(idx,1);
+  // Ajuster les indices
+  (room.teams||[]).forEach(tm=>{
+    if(tm.preTeamIdx!==undefined){
+      if(tm.preTeamIdx>idx) tm.preTeamIdx--;
+    }
+  });
+  saveState();
+  showToast('Équipes fusionnées : '+(src.name)+' → '+(tgt.name),'success');
+  setAdminTab('teams');
+}
+
+// Retirer un joueur connecté
+function doRemovePlayer(ti){
+  if(!confirm('Retirer ce joueur de la session ?')) return;
+  const room=getRoom(); if(!room) return;
+  room.teams.splice(ti,1);
+  saveState();
+  showToast('Joueur retiré','success');
+  setAdminTab('teams');
+}
+// Vider tous les joueurs
+function doRemoveAllTeams(){
+  if(!confirm('Retirer TOUS les joueurs connectés ?')) return;
+  const room=getRoom(); if(!room) return;
+  room.teams=[];
+  saveState();
+  showToast('Joueurs retirés','success');
+  setAdminTab('teams');
+}
+// Ouvrir formulaire déplacement joueur
+function doMovePlayer(ti){
+  document.querySelectorAll('[id^="move-player-"]').forEach(el=>el.classList.add('hidden'));
+  const el=document.getElementById('move-player-'+ti);
+  if(el) el.classList.remove('hidden');
+}
+function closeMovePlayer(ti){
+  const el=document.getElementById('move-player-'+ti);
+  if(el) el.classList.add('hidden');
+}
+function doConfirmMovePlayer(ti){
+  const room=getRoom(); if(!room) return;
+  const selEl=document.getElementById('move-target-'+ti);
+  const ptIdx=parseInt(selEl?.value??'-1');
+  if(isNaN(ptIdx)||ptIdx<0||(room.preTeams||[]).length<=ptIdx){ showToast('Équipe introuvable','error'); return; }
+  const team=room.teams[ti]; if(!team) return;
+  const pt=room.preTeams[ptIdx];
+  team.preTeamIdx=ptIdx;
+  team.name=pt.name;
+  team.code=pt.code;
+  saveState();
+  showToast('Joueur déplacé vers '+pt.name,'success');
+  setAdminTab('teams');
+}
+
+
 function downloadParticipantsTemplate(){
   const ws=XLSX.utils.aoa_to_sheet([
     ['Team','Email','Name'],
@@ -1341,34 +1425,27 @@ function renderAuthPage(){
   } else {
     form=`<div class="space-y-4">
       <p class="text-sm text-gray-500 bg-blue-50 rounded-xl p-3">${t('guestHint')}</p>
-      <div><label class="block text-xs font-semibold text-gray-600 mb-1">${t('roomCode')}</label>
-        <input id="guest-code" type="text" placeholder="ROOM-001" autocomplete="off"
+      <div>
+        <label class="block text-xs font-semibold text-gray-600 mb-1">${t('roomCode')}</label>
+        <input id="g-code" type="text" placeholder="ROOM-001" autocomplete="off"
           class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500"
-          oninput="onGuestCodeInput(this.value)"/></div>
-      <!-- Sélection équipe ou nom libre -->
-      <div id="guest-team-section">
-        <label class="block text-xs font-semibold text-gray-600 mb-1">${t('teamName')}</label>
-        <input id="guest-team" type="text" placeholder="Équipe Alpha" autocomplete="off"
-          class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"/></div>
-      <!-- Section équipes disponibles (affichée dynamiquement) -->
-      <div id="guest-preteams-section" class="hidden space-y-3">
-        <div>
-          <label class="block text-xs font-semibold text-gray-600 mb-1">📧 ${t('emailForJoin')}</label>
-          <p class="text-xs text-gray-400 mb-1">${t('emailOptional')}</p>
-          <input id="guest-email" type="email" placeholder="votre@email.com" autocomplete="email"
-            class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            oninput="onGuestEmailInput(this.value)"/>
-        </div>
-        <div id="guest-team-choice">
-          <label class="block text-xs font-semibold text-gray-600 mb-2">👥 ${t('chooseTeam')}</label>
-          <div id="guest-preteam-list" class="space-y-2"></div>
-        </div>
-        <input type="hidden" id="guest-selected-team" value=""/>
-        <input id="guest-team" type="hidden" value=""/>
+          oninput="onGuestCodeInput(this.value)"/>
       </div>
-      <div><label class="block text-xs font-semibold text-gray-600 mb-1">${t('roomPassword')} <span class="text-gray-300 font-normal">(${t('roomPasswordPlaceholder')})</span></label>
-        <input id="guest-pw" type="password" placeholder="••••••" autocomplete="off"
-          class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"/></div>
+      <div>
+        <label class="block text-xs font-semibold text-gray-600 mb-1">📧 ${t('emailForJoin')}</label>
+        <p class="text-xs text-gray-400 mb-1">${t('emailOptional')}</p>
+        <input id="g-email" type="email" placeholder="votre@email.com" autocomplete="email"
+          class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          oninput="onGuestEmailInput(this.value)"/>
+      </div>
+      <!-- Zone équipes dynamique -->
+      <div id="g-teams-zone" class="hidden"></div>
+      <input type="hidden" id="g-selected-team" value=""/>
+      <div>
+        <label class="block text-xs font-semibold text-gray-600 mb-1">${t('roomPassword')} <span class="text-gray-300 font-normal">(${t('roomPasswordPlaceholder')})</span></label>
+        <input id="g-pw" type="password" placeholder="••••••" autocomplete="off"
+          class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"/>
+      </div>
       <button onclick="submitGuest()"
         class="w-full wave-gradient text-white font-bold py-3 rounded-xl hover:opacity-90 transition-all shadow-lg">${t('joinRoom')}</button>
     </div>`;
@@ -1401,7 +1478,7 @@ function renderAuthPage(){
 function attachAuthEvents(){
   [['reg-email','reg-name','reg-pw','reg-pw2'],submitRegister],
   [['login-email','login-pw'],submitLogin],
-  [['guest-code','guest-team'],submitGuest]
+  // guest events handled inline
   ; // done inline with onkeydown fallback below
   document.querySelectorAll('input').forEach(el=>{
     el.addEventListener('keydown',e=>{
@@ -1429,93 +1506,91 @@ function submitLogin(){
   );
 }
 function submitGuest(){
-  doGuestJoin(
-    (document.getElementById('guest-code')||{}).value||'',
-    (document.getElementById('guest-team')||{}).value||
-    (document.getElementById('guest-selected-team')||{}).value||'',
-    (document.getElementById('guest-pw')||{}).value||'',
-    (document.getElementById('guest-email')||{}).value||''
-  );
+  const code=(document.getElementById('g-code')||{}).value||'';
+  const email=(document.getElementById('g-email')||{}).value||'';
+  const selTeam=(document.getElementById('g-selected-team')||{}).value||'';
+  const pw=(document.getElementById('g-pw')||{}).value||'';
+  doGuestJoin(code, selTeam, pw, email);
 }
 
-// Réaction à la saisie du code salon dans le formulaire guest
-function onGuestCodeInput(code){
-  const room=STATE.rooms.find(r=>r.inviteCode===code.trim().toUpperCase());
-  const preTeamsSection=document.getElementById('guest-preteams-section');
-  const teamSection=document.getElementById('guest-team-section');
-  if(room&&(room.preTeams||[]).length>0){
-    if(preTeamsSection) preTeamsSection.classList.remove('hidden');
-    if(teamSection) teamSection.classList.add('hidden');
-    renderGuestPreTeamList(room, '');
-  } else {
-    if(preTeamsSection) preTeamsSection.classList.add('hidden');
-    if(teamSection) teamSection.classList.remove('hidden');
-  }
-}
-
-// Réaction à la saisie de l'email (tentative d'auto-affectation)
-function onGuestEmailInput(email){
-  const codeEl=document.getElementById('guest-code');
-  const code=(codeEl?.value||'').trim().toUpperCase();
+// Réaction à la saisie du code salon
+function onGuestCodeInput(rawCode){
+  const code=rawCode.trim().toUpperCase();
   const room=STATE.rooms.find(r=>r.inviteCode===code);
-  if(!room) return;
-  renderGuestPreTeamList(room, email.trim().toLowerCase());
+  const email=(document.getElementById('g-email')?.value||'').trim().toLowerCase();
+  refreshGuestTeamsZone(room, email);
 }
 
-function renderGuestPreTeamList(room, email){
-  const listEl=document.getElementById('guest-preteam-list');
-  if(!listEl) return;
-  const preTeams=room.preTeams||[];
-  // Auto-affecter si email trouvé
+// Réaction à la saisie de l'email
+function onGuestEmailInput(rawEmail){
+  const code=(document.getElementById('g-code')?.value||'').trim().toUpperCase();
+  const room=STATE.rooms.find(r=>r.inviteCode===code);
+  refreshGuestTeamsZone(room, rawEmail.trim().toLowerCase());
+}
+
+// Met à jour la zone équipes dynamiquement
+function refreshGuestTeamsZone(room, email){
+  const zone=document.getElementById('g-teams-zone'); if(!zone) return;
+  const selEl=document.getElementById('g-selected-team');
+  const preTeams=(room&&room.preTeams)||[];
+
+  // Pas de pré-équipes → champ nom libre
+  if(!room||preTeams.length===0){
+    zone.classList.remove('hidden');
+    zone.innerHTML=`
+      <div>
+        <label class="block text-xs font-semibold text-gray-600 mb-1">👥 Nom de votre équipe</label>
+        <input type="text" placeholder="Équipe Alpha" autocomplete="off"
+          class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          oninput="document.getElementById('g-selected-team').value=this.value"/>
+      </div>`;
+    if(selEl) selEl.value='';
+    return;
+  }
+
+  // Auto-affectation par email
   let autoMatch=null;
   if(email){
-    autoMatch=preTeams.find(pt=>(pt.emails||[]).some(e=>e.toLowerCase()===email));
+    const ptIdx=preTeams.findIndex(function(pt){ return (pt.emails||[]).some(function(e){ return e.toLowerCase()===email; }); });
+    if(ptIdx>=0){ autoMatch=preTeams[ptIdx]; if(selEl) selEl.value=autoMatch.name; }
   }
+
+  zone.classList.remove('hidden');
   if(autoMatch){
-    // Auto-assignment : montrer et présélectionner
-    const selEl=document.getElementById('guest-selected-team');
-    if(selEl) selEl.value=autoMatch.name;
-    const teamInput=document.getElementById('guest-team');
-    if(teamInput) teamInput.value=autoMatch.name;
-    listEl.innerHTML=`
-      <div class="bg-green-50 border border-green-200 rounded-xl p-3 flex items-center gap-3">
+    zone.innerHTML=`
+      <div class="bg-green-50 border-2 border-green-300 rounded-xl p-4 flex items-center gap-3">
         <span class="text-2xl">✅</span>
         <div>
-          <div class="font-semibold text-green-800">${t('autoAssigned')} : <strong>${autoMatch.name}</strong></div>
-          <div class="text-xs text-green-600">${email}</div>
+          <div class="font-bold text-green-800">Affectation automatique</div>
+          <div class="text-green-700 font-semibold">`+autoMatch.name+`</div>
+          <div class="text-xs text-green-600 mt-0.5">`+email+`</div>
         </div>
       </div>`;
     return;
   }
-  // Afficher la liste des équipes disponibles
-  const selEl=document.getElementById('guest-selected-team');
-  const currentSel=selEl?.value||'';
-  listEl.innerHTML=preTeams.map((pt,i)=>{
-    const emailCount=(pt.emails||[]).length;
-    const connectedCount=(room.teams||[]).filter(tm=>tm.preTeamIdx===i).length;
-    const selected=currentSel===pt.name;
-    return `
-      <div onclick="selectGuestPreTeam('${pt.name.replace(/'/g,'\\\'')}')"
-        class="cursor-pointer rounded-xl p-3 border-2 transition-all ${selected?'border-indigo-500 bg-indigo-50':'border-gray-200 bg-white hover:border-indigo-300'}">
-        <div class="flex items-center justify-between">
-          <div class="font-semibold text-indigo-900">${pt.name}</div>
-          <div class="text-xs ${selected?'text-indigo-600':'text-gray-400'}">${selected?'✓ Sélectionné':''}</div>
-        </div>
-        ${emailCount>0?`<div class="text-xs text-gray-400 mt-0.5">${emailCount} ${t('preAssignedMembers')} · ${connectedCount} connecté(s)</div>`:''}
-      </div>`;
-  }).join('')||`<p class="text-gray-400 text-sm text-center py-2">${t('noAvailableTeams')}</p>`;
+
+  // Liste des équipes à choisir
+  const currentSel=selEl&&selEl.value||'';
+  var rows=preTeams.map(function(pt,i){
+    var emailCount=(pt.emails||[]).length;
+    var connectedCount=(room.teams||[]).filter(function(tm){ return tm.preTeamIdx===i; }).length;
+    var sel=currentSel===pt.name;
+    var safeName=pt.name.replace(/&/g,'&amp;').replace(/"/g,'&quot;');
+    var selClass=sel?'border-indigo-500 bg-indigo-50':'border-gray-200 bg-white hover:border-indigo-300';
+    var subLine=emailCount>0?('<div class="text-xs text-gray-400">'+connectedCount+'/'+emailCount+' connecté(s)</div>'):'';
+    var check=sel?'<span class="text-indigo-600 font-bold">✓</span>':'';
+    return '<div onclick="gSelectTeam(\''+safeName+'\')" class="cursor-pointer rounded-xl px-4 py-3 border-2 transition-all flex items-center justify-between '+selClass+'"><div><div class="font-semibold text-indigo-900 text-sm">'+pt.name+'</div>'+subLine+'</div>'+check+'</div>';
+  });
+  zone.innerHTML='<div><label class="block text-xs font-semibold text-gray-600 mb-2">👥 Choisissez votre équipe</label><div class="space-y-2">'+rows.join('')+'</div></div>';
 }
 
-function selectGuestPreTeam(name){
-  const selEl=document.getElementById('guest-selected-team');
+function gSelectTeam(name){
+  var selEl=document.getElementById('g-selected-team');
   if(selEl) selEl.value=name;
-  const teamInput=document.getElementById('guest-team');
-  if(teamInput) teamInput.value=name;
-  // Rafraîchir visuellement
-  const codeEl=document.getElementById('guest-code');
-  const code=(codeEl?.value||'').trim().toUpperCase();
-  const room=STATE.rooms.find(r=>r.inviteCode===code);
-  if(room) renderGuestPreTeamList(room, (document.getElementById('guest-email')?.value||'').trim().toLowerCase());
+  var code=(document.getElementById('g-code')&&document.getElementById('g-code').value||'').trim().toUpperCase();
+  var email=(document.getElementById('g-email')&&document.getElementById('g-email').value||'').trim().toLowerCase();
+  var room=STATE.rooms.find(function(r){ return r.inviteCode===code; });
+  if(room) refreshGuestTeamsZone(room,email);
 }
 
 // ─── ADMIN PAGE ───────────────────────────────────────────────
@@ -2081,11 +2156,9 @@ function renderMappingUI(){
 function renderTeamsTab(room){
   const teams=room.teams||[];
   const preTeams=room.preTeams||[];
-  // Séparer équipes actives (joueurs connectés) et pré-créées sans membres connectés
-  const activeTeams=teams.filter(t=>t.joinedAt); // équipes réelles avec connexion
   return `
   <div class="space-y-5">
-    <!-- En-tête code invite -->
+    <!-- En-tête -->
     <div class="flex items-center justify-between flex-wrap gap-3">
       <h3 class="font-bold text-indigo-900 text-lg">${t('teamsList')}</h3>
       <div class="bg-indigo-50 rounded-xl px-4 py-2 text-sm flex items-center gap-2">
@@ -2094,18 +2167,18 @@ function renderTeamsTab(room){
       </div>
     </div>
 
-    <!-- Section pré-création d'équipes -->
+    <!-- ═══ PANNEAU PÉ-CRÉATION ══════════════════════════════ -->
     <div class="bg-white rounded-2xl border border-indigo-100 shadow-sm overflow-hidden">
-      <div class="bg-indigo-50 px-5 py-3 flex items-center justify-between">
+      <div class="bg-indigo-50 px-5 py-3 flex items-center justify-between flex-wrap gap-2">
         <div>
           <h4 class="font-bold text-indigo-900 text-sm">🗂️ ${t('preTeams')}</h4>
           <p class="text-xs text-indigo-600 mt-0.5">${t('preTeamsHint')}</p>
         </div>
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
           <button onclick="downloadParticipantsTemplate()"
-            class="bg-white border border-indigo-200 text-indigo-700 text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-indigo-50 flex items-center gap-1">
+            class="bg-white border border-indigo-200 text-indigo-700 text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-indigo-50">
             📥 ${t('downloadParticipantsTemplate')}</button>
-          <label class="bg-white border border-indigo-200 text-indigo-700 text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-indigo-50 cursor-pointer flex items-center gap-1">
+          <label class="bg-white border border-indigo-200 text-indigo-700 text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-indigo-50 cursor-pointer">
             📤 ${t('importParticipants')}
             <input type="file" accept=".xlsx,.xls" class="hidden" onchange="handleParticipantsFile(event)"/>
           </label>
@@ -2114,7 +2187,8 @@ function renderTeamsTab(room){
             ${t('addPreTeam')}</button>
         </div>
       </div>
-      <!-- Formulaire ajout d'équipe (masqué par défaut) -->
+
+      <!-- Formulaire ajout -->
       <div id="add-preteam-form" class="hidden px-5 py-4 bg-indigo-50/50 border-b border-indigo-100">
         <div class="grid grid-cols-2 gap-3">
           <div>
@@ -2135,7 +2209,8 @@ function renderTeamsTab(room){
             class="bg-gray-100 text-gray-600 text-sm font-semibold px-4 py-2 rounded-xl hover:bg-gray-200">${t('cancel')}</button>
         </div>
       </div>
-      <!-- Liste équipes pré-créées -->
+
+      <!-- Liste pré-équipes -->
       <div class="divide-y divide-gray-50">
         ${preTeams.length===0?`
           <div class="px-5 py-6 text-center text-gray-400 text-sm">
@@ -2145,56 +2220,73 @@ function renderTeamsTab(room){
           </div>`:
           preTeams.map((pt,idx)=>{
             const emailList=(pt.emails||[]);
-            const connectedMembers=teams.filter(t=>t.preTeamIdx===idx);
-            const connectedEmails=connectedMembers.flatMap(tm=>tm.emails||[tm.name]);
+            const connectedMembers=teams.filter(tm=>tm.preTeamIdx===idx);
+            const connectedEmails=connectedMembers.flatMap(tm=>tm.emails||[]);
             return `
-          <div class="px-5 py-4 flex items-start justify-between gap-3">
-            <div class="flex items-start gap-3 flex-1 min-w-0">
-              <div class="w-9 h-9 rounded-full bg-indigo-100 flex items-center justify-center text-sm font-bold text-indigo-700 flex-shrink-0 mt-0.5">
-                ${pt.name[0]?.toUpperCase()||'?'}
+          <div>
+            <div class="px-5 py-4 flex items-start justify-between gap-3">
+              <div class="flex items-start gap-3 flex-1 min-w-0">
+                <div class="w-9 h-9 rounded-full bg-indigo-100 flex items-center justify-center text-sm font-bold text-indigo-700 flex-shrink-0 mt-0.5">
+                  ${pt.name[0]?.toUpperCase()||'?'}
+                </div>
+                <div class="flex-1 min-w-0">
+                  <div class="font-semibold text-indigo-900">${pt.name}
+                    <span class="ml-2 text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">${connectedMembers.length}/${emailList.length||'∞'} connecté(s)</span>
+                  </div>
+                  <div class="mt-1 flex flex-wrap gap-1">
+                    ${emailList.map(em=>{
+                      const isConn=connectedEmails.some(ce=>ce.toLowerCase()===em.toLowerCase());
+                      return `<span class="text-xs px-2 py-0.5 rounded-full font-medium ${isConn?'bg-green-100 text-green-700':'bg-gray-100 text-gray-500'}">${isConn?'✓ ':''}${em}</span>`;
+                    }).join('')}
+                    ${emailList.length===0?`<span class="text-xs text-gray-400 italic">Équipe ouverte</span>`:''}
+                  </div>
+                  <code class="text-xs bg-indigo-50 text-indigo-600 px-2 py-0.5 rounded mt-1 inline-block">${pt.code||'TEAM-'+String(idx+1).padStart(2,'0')}</code>
+                </div>
               </div>
-              <div class="flex-1 min-w-0">
-                <div class="font-semibold text-indigo-900">${pt.name}
-                  <span class="ml-2 text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">${connectedMembers.length}/${emailList.length||'∞'} connecté(s)</span>
-                </div>
-                <div class="mt-1 flex flex-wrap gap-1">
-                  ${emailList.map(em=>{
-                    const isConnected=connectedEmails.some(ce=>ce.toLowerCase()===em.toLowerCase());
-                    return `<span class="text-xs px-2 py-0.5 rounded-full ${isConnected?'bg-green-100 text-green-700':'bg-gray-100 text-gray-500'}">
-                      ${isConnected?'✓ ':''}${em}</span>`;
-                  }).join('')}
-                  ${emailList.length===0?`<span class="text-xs text-gray-400">Équipe ouverte (sans liste email)</span>`:''}
-                </div>
-                <div class="mt-1">
-                  <code class="bg-indigo-50 text-indigo-600 text-xs px-2 py-0.5 rounded">${pt.code||'TEAM-'+String(idx+1).padStart(2,'0')}</code>
-                </div>
+              <div class="flex gap-1.5 flex-shrink-0">
+                <button onclick="openEditPreTeamForm(${idx})"
+                  class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold px-2.5 py-1.5 rounded-lg" title="Modifier">✏️</button>
+                <button onclick="openMergeTeamForm(${idx})"
+                  class="bg-yellow-50 hover:bg-yellow-100 text-yellow-700 text-xs font-semibold px-2.5 py-1.5 rounded-lg" title="Fusionner">🔀</button>
+                <button onclick="doDeletePreTeam(${idx})"
+                  class="bg-red-50 hover:bg-red-100 text-red-500 text-xs font-semibold px-2.5 py-1.5 rounded-lg" title="Supprimer">🗑️</button>
               </div>
             </div>
-            <div class="flex gap-2 flex-shrink-0">
-              <button onclick="openEditPreTeamForm(${idx})"
-                class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold px-3 py-1.5 rounded-lg">✏️</button>
-              <button onclick="doDeletePreTeam(${idx})"
-                class="bg-red-50 hover:bg-red-100 text-red-500 text-xs font-semibold px-3 py-1.5 rounded-lg">🗑️</button>
-            </div>
-          </div>
-          <div id="edit-preteam-${idx}" class="hidden px-5 pb-4 bg-gray-50">
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs font-semibold text-gray-600 mb-1">${t('preTeamName')}</label>
-                <input id="pt-edit-name-${idx}" type="text" value="${pt.name}"
-                  class="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"/>
+            <!-- Formulaire édition -->
+            <div id="edit-preteam-${idx}" class="hidden px-5 pb-4 bg-gray-50 border-t border-gray-100">
+              <p class="text-xs font-semibold text-gray-500 mt-3 mb-2">✏️ Modifier l'équipe</p>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-gray-600 mb-1">${t('preTeamName')}</label>
+                  <input id="pt-edit-name-${idx}" type="text" value="${pt.name}"
+                    class="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"/>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-gray-600 mb-1">${t('preTeamEmails')}</label>
+                  <textarea id="pt-edit-emails-${idx}" rows="3"
+                    class="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none resize-none">${emailList.join('\n')}</textarea>
+                </div>
               </div>
-              <div>
-                <label class="block text-xs font-semibold text-gray-600 mb-1">${t('preTeamEmails')}</label>
-                <textarea id="pt-edit-emails-${idx}" rows="3"
-                  class="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none resize-none">${emailList.join('\n')}</textarea>
+              <div class="flex gap-2 mt-2">
+                <button onclick="doSavePreTeam(${idx})"
+                  class="wave-gradient text-white text-xs font-bold px-4 py-2 rounded-xl hover:opacity-90">${t('saveTeam')}</button>
+                <button onclick="closeEditPreTeamForm(${idx})"
+                  class="bg-gray-100 text-gray-600 text-xs font-semibold px-4 py-2 rounded-xl hover:bg-gray-200">${t('cancel')}</button>
               </div>
             </div>
-            <div class="flex gap-2 mt-2">
-              <button onclick="doSavePreTeam(${idx})"
-                class="wave-gradient text-white text-xs font-bold px-4 py-2 rounded-xl hover:opacity-90">${t('saveTeam')}</button>
-              <button onclick="closeEditPreTeamForm(${idx})"
-                class="bg-gray-100 text-gray-600 text-xs font-semibold px-4 py-2 rounded-xl hover:bg-gray-200">${t('cancel')}</button>
+            <!-- Formulaire fusion -->
+            <div id="merge-preteam-${idx}" class="hidden px-5 pb-4 bg-yellow-50 border-t border-yellow-100">
+              <p class="text-xs font-semibold text-yellow-700 mt-3 mb-2">🔀 Fusionner avec une autre équipe</p>
+              <select id="merge-target-${idx}" class="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                ${preTeams.map((other,oi)=>oi===idx?'':
+                  `<option value="${oi}">${other.name}</option>`).join('')}
+              </select>
+              <div class="flex gap-2 mt-2">
+                <button onclick="doMergePreTeams(${idx})"
+                  class="bg-yellow-400 text-white text-xs font-bold px-4 py-2 rounded-xl hover:bg-yellow-500">Fusionner →</button>
+                <button onclick="closeMergeTeamForm(${idx})"
+                  class="bg-gray-100 text-gray-600 text-xs font-semibold px-4 py-2 rounded-xl hover:bg-gray-200">${t('cancel')}</button>
+              </div>
             </div>
           </div>`;
           }).join('')
@@ -2202,10 +2294,13 @@ function renderTeamsTab(room){
       </div>
     </div>
 
-    <!-- Équipes connectées -->
+    <!-- ═══ JOUEURS CONNECTÉS ═════════════════════════════════ -->
     <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-      <div class="bg-gray-50 px-5 py-3">
-        <h4 class="font-bold text-gray-700 text-sm">👥 Équipes connectées (${teams.length})</h4>
+      <div class="bg-gray-50 px-5 py-3 flex items-center justify-between">
+        <h4 class="font-bold text-gray-700 text-sm">👥 Joueurs connectés (${teams.length})</h4>
+        ${teams.length>0?`
+        <button onclick="doRemoveAllTeams()"
+          class="bg-red-50 hover:bg-red-100 text-red-500 text-xs font-semibold px-3 py-1.5 rounded-lg">🗑️ Vider</button>`:''}
       </div>
       ${teams.length===0?`
         <div class="px-5 py-6 text-center text-gray-400 text-sm">
@@ -2214,27 +2309,49 @@ function renderTeamsTab(room){
           <p class="text-xs mt-1">Partagez le code <strong>${room.inviteCode}</strong></p>
         </div>`:
       `<div class="divide-y divide-gray-50">
-        ${teams.map(team=>`
-        <div class="px-5 py-4 flex items-center justify-between">
-          <div class="flex items-center gap-3">
-            <div class="w-9 h-9 rounded-full bg-indigo-100 flex items-center justify-center text-sm font-bold text-indigo-700">
-              ${team.name[0]?.toUpperCase()||'?'}
-            </div>
-            <div>
-              <div class="font-semibold text-indigo-900">${team.name}
-                ${team.preTeamIdx!==undefined?`<span class="ml-1 text-xs bg-blue-100 text-blue-600 px-1.5 py-0.5 rounded-full">pré-affecté</span>`:''}
-                ${team.autoAssigned?`<span class="ml-1 text-xs bg-green-100 text-green-700 px-1.5 py-0.5 rounded-full">auto</span>`:''}
+        ${teams.map((team,ti)=>{
+          const ptName=team.preTeamIdx!==undefined&&preTeams[team.preTeamIdx]?preTeams[team.preTeamIdx].name:null;
+          const playerEmails=(team.emails||[]);
+          const joinEmail=team.autoAssigned&&playerEmails.length>0?playerEmails[0]:'';
+          return `
+          <div class="px-5 py-3 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 flex-1 min-w-0">
+              <div class="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center text-xs font-bold text-white flex-shrink-0">
+                ${team.name[0]?.toUpperCase()||'?'}
               </div>
-              <div class="text-xs text-gray-400">Connecté ${new Date(team.joinedAt).toLocaleString('fr-FR')}</div>
+              <div class="min-w-0">
+                <div class="font-semibold text-indigo-900 text-sm truncate">${team.name}
+                  ${ptName?`<span class="ml-1 text-xs bg-blue-100 text-blue-600 px-1.5 py-0.5 rounded-full">${ptName}</span>`:''}
+                  ${team.autoAssigned?`<span class="ml-1 text-xs bg-green-100 text-green-700 px-1.5 py-0.5 rounded-full">auto ✓</span>`:''}
+                </div>
+                <div class="text-xs text-gray-400 flex items-center gap-2 flex-wrap">
+                  <span>⏰ ${new Date(team.joinedAt).toLocaleString('fr-FR')}</span>
+                  ${joinEmail?`<span class="bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded">${joinEmail}</span>`:''}
+                </div>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 flex-shrink-0">
+              <code class="bg-indigo-50 text-indigo-700 text-xs font-bold px-2 py-1 rounded-lg">${team.code}</code>
+              <button onclick="doMovePlayer(${ti})" title="Changer d'équipe"
+                class="bg-yellow-50 hover:bg-yellow-100 text-yellow-700 text-xs px-2 py-1.5 rounded-lg">🔀</button>
+              <button onclick="doRemovePlayer(${ti})" title="Retirer"
+                class="bg-red-50 hover:bg-red-100 text-red-500 text-xs px-2 py-1.5 rounded-lg">✕</button>
             </div>
           </div>
-          <div class="flex items-center gap-3">
-            <div class="bg-blue-50 text-blue-600 text-xs font-semibold px-3 py-1 rounded-full">
-              👤 ${team.members||1} ${(team.members||1)>1?t('players'):t('player')}
+          <!-- Formulaire déplacement -->
+          <div id="move-player-${ti}" class="hidden px-5 pb-3 bg-yellow-50 border-t border-yellow-100">
+            <p class="text-xs font-semibold text-yellow-700 mt-2 mb-2">Déplacer vers une autre équipe pré-créée :</p>
+            <div class="flex gap-2">
+              <select id="move-target-${ti}" class="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                ${preTeams.map((pt,pi)=>`<option value="${pi}">${pt.name}</option>`).join('')}
+              </select>
+              <button onclick="doConfirmMovePlayer(${ti})"
+                class="bg-yellow-400 text-white text-xs font-bold px-3 py-2 rounded-xl hover:bg-yellow-500">Déplacer</button>
+              <button onclick="closeMovePlayer(${ti})"
+                class="bg-gray-100 text-gray-600 text-xs px-3 py-2 rounded-xl">${t('cancel')}</button>
             </div>
-            <code class="bg-indigo-50 text-indigo-700 text-xs font-bold px-3 py-1 rounded-lg">${team.code}</code>
-          </div>
-        </div>`).join('')}
+          </div>`;
+        }).join('')}
       </div>`}
     </div>
   </div>`;
