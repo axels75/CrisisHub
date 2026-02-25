@@ -76,6 +76,11 @@ const T = {
     noiseOn:'Bruit actif', noiseOff:'Bruit inactif',
     deletePost:'Supprimer ce post', confirmDelete:'Supprimer ?',
     players:'joueurs', player:'joueur',
+    roomPassword:'Mot de passe du salon',
+    roomPasswordPlaceholder:'Laisser vide si aucun',
+    errorRoomPassword:'Mot de passe du salon incorrect',
+    roomPasswordSet:'Protégé par mot de passe',
+    roomPasswordHint:'Optionnel. Les invités devront le saisir.',
   },
   en: {
     appTitle:'CrisisHub', appSubtitle:'Cyber crisis simulator',
@@ -123,6 +128,11 @@ const T = {
     noiseOn:'Noise on', noiseOff:'Noise off',
     deletePost:'Delete this post', confirmDelete:'Delete?',
     players:'players', player:'player',
+    roomPassword:'Room password',
+    roomPasswordPlaceholder:'Leave empty if none',
+    errorRoomPassword:'Incorrect room password',
+    roomPasswordSet:'Password protected',
+    roomPasswordHint:'Optional. Guests must enter it.',
   }
 };
 function t(k){ return (T[STATE.lang]&&T[STATE.lang][k])||k; }
@@ -144,6 +154,8 @@ function ago(ts){
 }
 
 // ─── PERSISTENCE ─────────────────────────────────────────────
+const POSTS_KEY = APP_KEY + '_posts'; // clé séparée pour sync cross-tab
+
 function saveState(){
   try{
     localStorage.setItem(APP_KEY, JSON.stringify({
@@ -153,6 +165,26 @@ function saveState(){
     }));
   }catch(e){}
   // CRITICAL: saveState() NEVER calls render()
+}
+function savePosts(){
+  // Sérialise publishedPosts et playerPosts pour synchronisation cross-tab
+  try{
+    localStorage.setItem(POSTS_KEY, JSON.stringify({
+      roomId:STATE.activeRoomId,
+      publishedPosts:STATE.publishedPosts,
+      playerPosts:STATE.playerPosts,
+      ts:Date.now(),
+    }));
+  }catch(e){}
+}
+function loadPosts(){
+  // Recharge les posts depuis localStorage (appelé au login joueur et via StorageEvent)
+  try{
+    const d=JSON.parse(localStorage.getItem(POSTS_KEY)||'null');
+    if(!d||d.roomId!==STATE.activeRoomId) return;
+    STATE.publishedPosts=d.publishedPosts||[];
+    STATE.playerPosts=d.playerPosts||[];
+  }catch(e){}
 }
 function loadState(){
   try{
@@ -169,6 +201,37 @@ function loadState(){
     }
   }catch(e){}
 }
+// ─── CROSS-TAB SYNC ───────────────────────────────────────────
+window.addEventListener('storage', e=>{
+  if(e.key===POSTS_KEY && e.newValue){
+    try{
+      const d=JSON.parse(e.newValue);
+      if(!d||d.roomId!==STATE.activeRoomId) return;
+      STATE.publishedPosts=d.publishedPosts||[];
+      STATE.playerPosts=d.playerPosts||[];
+      // Mettre à jour les vues sans reconstruire le DOM entier
+      if(STATE.screen==='player') renderPlayerFeed();
+      else if(STATE.screen==='admin'){
+        renderSimulator();
+        renderTimerUI();
+        if(STATE.adminTab==='monitoring') renderCharts();
+      }
+    }catch(err){}
+  }
+  // Sync des rooms (ajout/modif par l'admin visible par les joueurs)
+  if(e.key===APP_KEY && e.newValue){
+    try{
+      const d=JSON.parse(e.newValue);
+      if(!d) return;
+      STATE.rooms=d.rooms||STATE.rooms;
+      // Si joueur, mettre à jour la simulation (running state)
+      if(STATE.screen==='player'){
+        const room=getRoom();
+        if(room&&d.simulation) STATE.simulation=d.simulation;
+      }
+    }catch(err){}
+  }
+});
 
 // ─── TOAST ───────────────────────────────────────────────────
 function showToast(msg,type='success'){
@@ -227,6 +290,7 @@ function stopTimer(){
   const room=getRoom();
   if(room) room.injections.forEach(i=>i.published=false);
   saveState();
+  savePosts();
   renderFull();
 }
 function setSpeed(v){
@@ -257,7 +321,7 @@ function checkInjections(){
       changed=true;
     }
   });
-  if(changed) renderSimulator();
+  if(changed){ savePosts(); saveState(); renderSimulator(); }
 }
 
 // ─── NOISE ENGINE ─────────────────────────────────────────────
@@ -390,13 +454,21 @@ function doLogin(email,pw){
   showToast(t('successLoggedIn'),'success');
   renderFull();
 }
-function doGuestJoin(code,teamName){
+function doGuestJoin(code,teamName,roomPw){
   const room=STATE.rooms.find(r=>r.inviteCode===code.trim().toUpperCase());
   if(!room){showToast(t('errorRoomCode'),'error');return;}
+  // Check room password if set
+  if(room.password && room.password.trim()!==''){
+    if(!roomPw||roomPw.trim()!==room.password.trim()){
+      showToast(t('errorRoomPassword'),'error');return;
+    }
+  }
   const gname=teamName.trim()||'Invité';
   STATE.currentUser={email:null,name:gname,role:'player',roomId:room.id};
   STATE.activeRoomId=room.id;
   STATE.screen='player';
+  // Load existing posts for this room
+  loadPosts();
   if(!room.teams) room.teams=[];
   const ti=room.teams.length+1, ri=STATE.rooms.indexOf(room)+1;
   room.teams.push({name:gname,code:genTeamCode(ri,ti),joinedAt:Date.now(),members:1});
@@ -477,6 +549,7 @@ function doFlashPublish(id){
     likes:Math.floor(Math.random()*20), shares:Math.floor(Math.random()*10),
     replies:[], type:'injection',
   });
+  savePosts(); // sync cross-tab immédiat
   saveState(); renderTimeline(); renderSimulator();
   showToast('⚡ Flash publié !','success');
 }
@@ -493,6 +566,7 @@ function doPlayerPost(content,platform){
   };
   STATE.publishedPosts.unshift(post);
   STATE.playerPosts.unshift(post);
+  savePosts(); // sync cross-tab immédiat
   saveState();
   renderPlayerFeed();
 }
@@ -506,6 +580,7 @@ function doReplyToPost(postId,content){
     author:STATE.currentUser?STATE.currentUser.name:'Joueur',
     content:content.trim(), timestamp:Date.now(),
   });
+  savePosts(); // sync cross-tab
   saveState();
   // Re-render only the post card
   const card=document.querySelector(`[data-post-id="${postId}"]`);
@@ -520,6 +595,7 @@ function doLikePost(postId){
   const post=STATE.publishedPosts.find(p=>String(p.id)===String(postId));
   if(!post) return;
   post.likes=(post.likes||0)+1;
+  savePosts(); // sync cross-tab
   saveState();
   const likeBtn=document.querySelector(`[data-like="${postId}"]`);
   if(likeBtn) likeBtn.textContent=`❤️ ${post.likes}`;
@@ -532,6 +608,7 @@ function doDeletePost(postId){
   if(idx>-1) STATE.publishedPosts.splice(idx,1);
   const idx2=STATE.playerPosts.findIndex(p=>String(p.id)===String(postId));
   if(idx2>-1) STATE.playerPosts.splice(idx2,1);
+  savePosts(); // sync cross-tab
   saveState();
   renderSimulator();
   renderPlayerFeed();
@@ -668,6 +745,9 @@ function renderAuthPage(){
       <div><label class="block text-xs font-semibold text-gray-600 mb-1">${t('teamName')}</label>
         <input id="guest-team" type="text" placeholder="Équipe Alpha" autocomplete="off"
           class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"/></div>
+      <div><label class="block text-xs font-semibold text-gray-600 mb-1">${t('roomPassword')} <span class="text-gray-300 font-normal">(${t('roomPasswordPlaceholder')})</span></label>
+        <input id="guest-pw" type="password" placeholder="••••••" autocomplete="off"
+          class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"/></div>
       <button onclick="submitGuest()"
         class="w-full wave-gradient text-white font-bold py-3 rounded-xl hover:opacity-90 transition-all shadow-lg">${t('joinRoom')}</button>
     </div>`;
@@ -730,7 +810,8 @@ function submitLogin(){
 function submitGuest(){
   doGuestJoin(
     (document.getElementById('guest-code')||{}).value||'',
-    (document.getElementById('guest-team')||{}).value||''
+    (document.getElementById('guest-team')||{}).value||'',
+    (document.getElementById('guest-pw')||{}).value||''
   );
 }
 
@@ -994,6 +1075,8 @@ function renderMonitoringTab(){
   const inj=publishedCount();
   const noise=STATE.publishedPosts.filter(p=>p.type==='noise').length;
   const players=STATE.playerPosts.length;
+  const room=getRoom();
+  const dur=room?room.duration||60:60;
   return `
   <div class="space-y-4">
     <div class="grid grid-cols-3 gap-3">
@@ -1010,6 +1093,7 @@ function renderMonitoringTab(){
         <div class="text-xs text-gray-500 mt-1">${t('playerPosts')}</div>
       </div>
     </div>
+    <p class="text-xs text-gray-400">Durée de l'exercice : <strong>${dur} min</strong> — ${computeBinSize(dur).count} tranches de ${computeBinSize(dur).step} min</p>
     <div class="grid grid-cols-2 gap-4">
       <div class="bg-white rounded-xl p-4 border border-gray-100 shadow-sm">
         <h4 class="font-bold text-indigo-900 text-sm mb-3">Par plateforme</h4>
@@ -1026,54 +1110,73 @@ function renderMonitoringTab(){
     </div>
   </div>`;
 }
+
+// Calcule le pas (step en min) et le nombre de tranches selon la durée
+function computeBinSize(durationMin){
+  // Vise environ 8-12 tranches
+  const steps=[1,2,5,10,15,20,30];
+  let step=5;
+  for(const s of steps){
+    if(Math.ceil(durationMin/s)<=12){ step=s; break; }
+  }
+  if(Math.ceil(durationMin/step)<4) step=Math.max(1,Math.floor(durationMin/4));
+  const count=Math.ceil(durationMin/step);
+  return {step,count};
+}
+
 function renderCharts(){
   if(typeof Chart==='undefined') return;
   const p4=['X','Facebook','Instagram','Reddit'];
-  // Platform
+  const room=getRoom();
+  const dur=(room&&room.duration)||STATE.simulation.duration||60;
+  const {step,count}=computeBinSize(dur);
+  const labels=Array.from({length:count},(_,i)=>i*step+'min');
+
+  // ── Doughnut par plateforme ──
   const cp=document.getElementById('chart-platform');
-  if(cp&&!cp._ch){
+  if(cp){
+    if(cp._ch) cp._ch.destroy();
     cp._ch=new Chart(cp,{type:'doughnut',data:{
       labels:p4,
       datasets:[{data:p4.map(p=>STATE.publishedPosts.filter(x=>x.platform===p).length),
         backgroundColor:['#000','#1877F2','#E4405F','#FF4500'],borderWidth:0}]
     },options:{responsive:true,plugins:{legend:{position:'bottom',labels:{font:{family:'Montserrat',size:11}}}}}});
   }
-  // Volume
+
+  // ── Barres volumétriques (dynamique) ──
+  const ref=STATE.simulation.startTime||Date.now();
+  const binData=(type)=>Array.from({length:count},(_,i)=>{
+    const lo=i*step*60*1000, hi=(i+1)*step*60*1000;
+    return STATE.publishedPosts.filter(p=>p.type===type&&(p.timestamp-ref)>=lo&&(p.timestamp-ref)<hi).length;
+  });
   const cv=document.getElementById('chart-volume');
-  if(cv&&!cv._ch){
+  if(cv){
+    if(cv._ch) cv._ch.destroy();
     cv._ch=new Chart(cv,{type:'bar',data:{
-      labels:Array.from({length:10},(_,i)=>i*5+'min'),
+      labels,
       datasets:[
-        {label:'Injections',data:Array(10).fill(0),backgroundColor:'#451DC7'},
-        {label:'Bruit',data:Array(10).fill(0),backgroundColor:'#FF4500'},
+        {label:'Injections',data:binData('injection'),backgroundColor:'#451DC7'},
+        {label:'Bruit',data:binData('noise'),backgroundColor:'#FF4500'},
       ]
-    },options:{responsive:true,scales:{x:{stacked:true},y:{stacked:true,beginAtZero:true}},
+    },options:{responsive:true,
+      scales:{x:{stacked:true,ticks:{font:{family:'Montserrat',size:10}}},
+              y:{stacked:true,beginAtZero:true,ticks:{stepSize:1,font:{family:'Montserrat',size:10}},
+                 max:Math.max(5,...binData('injection').map((v,i)=>v+binData('noise')[i]))+1}},
       plugins:{legend:{labels:{font:{family:'Montserrat',size:11}}}}}});
   }
-  // Update volume data
-  if(cv&&cv._ch){
-    cv._ch.data.datasets[0].data=Array.from({length:10},(_,i)=>{
-      const lo=i*5*60*1000,hi=(i+1)*5*60*1000;
-      const ref=STATE.simulation.startTime||Date.now();
-      return STATE.publishedPosts.filter(p=>p.type==='injection'&&(p.timestamp-ref)>=lo&&(p.timestamp-ref)<hi).length;
-    });
-    cv._ch.data.datasets[1].data=Array.from({length:10},(_,i)=>{
-      const lo=i*5*60*1000,hi=(i+1)*5*60*1000;
-      const ref=STATE.simulation.startTime||Date.now();
-      return STATE.publishedPosts.filter(p=>p.type==='noise'&&(p.timestamp-ref)>=lo&&(p.timestamp-ref)<hi).length;
-    });
-    cv._ch.update();
-  }
-  // Activity
+
+  // ── Ligne d'activité joueurs vs injections (dynamique) ──
   const ca=document.getElementById('chart-activity');
-  if(ca&&!ca._ch){
+  if(ca){
+    if(ca._ch) ca._ch.destroy();
     ca._ch=new Chart(ca,{type:'line',data:{
-      labels:Array.from({length:13},(_,i)=>i*5+'min'),
+      labels,
       datasets:[
-        {label:'Posts joueurs',data:Array(13).fill(0),borderColor:'#451DC7',backgroundColor:'rgba(69,29,199,0.1)',tension:0.4,fill:true},
-        {label:'Injections',data:Array(13).fill(0),borderColor:'#10b981',backgroundColor:'rgba(16,185,129,0.1)',tension:0.4,fill:true},
+        {label:'Posts joueurs',data:binData('player'),borderColor:'#451DC7',backgroundColor:'rgba(69,29,199,0.1)',tension:0.4,fill:true},
+        {label:'Injections',data:binData('injection'),borderColor:'#10b981',backgroundColor:'rgba(16,185,129,0.1)',tension:0.4,fill:true},
       ]
-    },options:{responsive:true,scales:{y:{beginAtZero:true}},
+    },options:{responsive:true,
+      scales:{y:{beginAtZero:true,ticks:{stepSize:1,font:{family:'Montserrat',size:10}}}},
       plugins:{legend:{labels:{font:{family:'Montserrat',size:11}}}}}});
   }
 }
@@ -1183,6 +1286,7 @@ function renderTeamsTab(room){
 
 // ─── SETTINGS TAB ─────────────────────────────────────────────
 function renderSettingsTab(room){
+  const pwProtected=!!(room.password&&room.password.trim());
   return `
   <div class="space-y-4 max-w-lg">
     <h3 class="font-bold text-indigo-900">${t('settings')}</h3>
@@ -1195,6 +1299,17 @@ function renderSettingsTab(room){
       <div>
         <label class="block text-xs font-semibold text-gray-600 mb-1">${t('duration')}</label>
         <input id="s-duration" type="number" min="5" max="480" value="${room.duration||60}"
+          class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"/>
+      </div>
+      <!-- Mot de passe du salon -->
+      <div class="border-t border-gray-100 pt-4">
+        <label class="block text-xs font-semibold text-gray-600 mb-1">
+          🔒 ${t('roomPassword')}
+          ${pwProtected?`<span class="ml-2 bg-yellow-100 text-yellow-700 text-xs px-2 py-0.5 rounded-full">${t('roomPasswordSet')}</span>`:''}
+        </label>
+        <p class="text-xs text-gray-400 mb-2">${t('roomPasswordHint')}</p>
+        <input id="s-room-pw" type="password" placeholder="${t('roomPasswordPlaceholder')}"
+          value="${room.password||''}"
           class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"/>
       </div>
       <div class="border-t border-gray-100 pt-4">
@@ -1221,11 +1336,15 @@ function saveSettings(){
   const st=document.getElementById('s-title');
   const sd=document.getElementById('s-duration');
   const sn=document.getElementById('s-noise');
+  const spw=document.getElementById('s-room-pw');
   if(st) room.exerciseTitle=st.value.trim()||room.name;
   if(sd){ room.duration=parseInt(sd.value)||60; STATE.simulation.duration=room.duration; }
   if(sn) room.noiseIntensity=parseInt(sn.value)||2;
+  if(spw!==null) room.password=(spw.value||'').trim(); // mot de passe (vide = aucun)
   saveState();
   showToast(t('save')+' ✓','success');
+  // Rafraîchir l'onglet pour afficher le badge de protection
+  setAdminTab('settings');
 }
 
 function attachAdminEvents(){}
