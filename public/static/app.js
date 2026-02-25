@@ -292,8 +292,31 @@ function hashPw(pw){
 function genRoomCode(idx){ return 'ROOM-'+String(idx).padStart(3,'0'); }
 function genTeamCode(ri,ti){ return 'TEAM-'+String(ri).padStart(2,'0')+String(ti).padStart(2,'0'); }
 function fmt(s){ return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); }
-function pIcon(p){ return {X:'𝕏',Facebook:'📘',Instagram:'📸',Reddit:'🟠'}[p]||'📱'; }
+// ── SVG logos officiels des réseaux sociaux ──────────────────
+const PLATFORM_SVG = {
+  X: `<svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.746l7.73-8.835L2.25 2.25h6.865l4.264 5.638L18.244 2.25zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`,
+  Facebook: `<svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>`,
+  Instagram: `<svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm6.406-11.845a1.44 1.44 0 100 2.881 1.44 1.44 0 000-2.881z"/></svg>`,
+  Reddit: `<svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0zm5.01 4.744c.688 0 1.25.561 1.25 1.249a1.25 1.25 0 0 1-2.498.056l-2.597-.547-.8 3.747c1.824.07 3.48.632 4.674 1.488.308-.309.73-.491 1.207-.491.968 0 1.754.786 1.754 1.754 0 .716-.435 1.333-1.01 1.614a3.111 3.111 0 0 1 .042.52c0 2.694-3.13 4.87-7.004 4.87-3.874 0-7.004-2.176-7.004-4.87 0-.183.015-.366.043-.534A1.748 1.748 0 0 1 4.028 12c0-.968.786-1.754 1.754-1.754.463 0 .898.196 1.207.49 1.207-.883 2.878-1.43 4.744-1.487l.885-4.182a.342.342 0 0 1 .14-.197.35.35 0 0 1 .238-.042l2.906.617a1.214 1.214 0 0 1 1.108-.701zM9.25 12C8.561 12 8 12.562 8 13.25c0 .687.561 1.248 1.25 1.248.687 0 1.248-.561 1.248-1.249 0-.688-.561-1.249-1.249-1.249zm5.5 0c-.687 0-1.248.561-1.248 1.25 0 .687.561 1.248 1.249 1.248.688 0 1.249-.561 1.249-1.249 0-.687-.562-1.249-1.25-1.249zm-5.466 3.99a.327.327 0 0 0-.231.094.33.33 0 0 0 0 .463c.842.842 2.484.913 2.961.913.477 0 2.105-.056 2.961-.913a.361.361 0 0 0 .029-.463.33.33 0 0 0-.464 0c-.547.533-1.684.73-2.512.73-.828 0-1.979-.196-2.512-.73a.326.326 0 0 0-.232-.095z"/></svg>`,
+};
+// Fond dégradé Instagram (story-like)
+const PLATFORM_BG = {
+  X:         'background:#000',
+  Facebook:  'background:#1877F2',
+  Instagram: 'background:linear-gradient(135deg,#f09433 0%,#e6683c 25%,#dc2743 50%,#cc2366 75%,#bc1888 100%)',
+  Reddit:    'background:#FF4500',
+};
+const PLATFORM_TEXT_COLOR = {
+  X:'#FFFFFF', Facebook:'#FFFFFF', Instagram:'#FFFFFF', Reddit:'#FFFFFF',
+};
+function pSvg(p,size=16){
+  const svg = PLATFORM_SVG[p];
+  if(!svg) return `<span style="font-size:${size}px">📱</span>`;
+  return svg.replace('width="16"',`width="${size}"`).replace('height="16"',`height="${size}"`);
+}
+function pIcon(p){ return {X:'𝕏',Facebook:'f',Instagram:'📷',Reddit:'👾'}[p]||'📱'; }
 function pColor(p){ return {X:'#000000',Facebook:'#1877F2',Instagram:'#E4405F',Reddit:'#FF4500'}[p]||'#451DC7'; }
+function pBg(p){ return PLATFORM_BG[p]||'background:#451DC7'; }
 function ago(ts){
   const d=Math.floor((Date.now()-ts)/1000);
   if(d<60) return d+'s'; if(d<3600) return Math.floor(d/60)+'min'; return Math.floor(d/3600)+'h';
@@ -2011,27 +2034,42 @@ function renderTimelineTab(room){
   </div>`;
 }
 function renderInjRow(inj){
-  const c=pColor(inj.platform); const ic=pIcon(inj.platform);
-  const bc=['','bg-green-100 text-green-700','bg-yellow-100 text-yellow-700','bg-orange-100 text-orange-700','bg-red-100 text-red-700','bg-purple-100 text-purple-700'];
+  const c   = pColor(inj.platform);
+  const bg  = pBg(inj.platform);
+  const logo= pSvg(inj.platform, 13);
+  const bc  = ['','bg-green-100 text-green-700','bg-yellow-100 text-yellow-700','bg-orange-100 text-orange-700','bg-red-100 text-red-700','bg-purple-100 text-purple-700'];
+  const pubDot = inj.published
+    ? `<span class="w-2 h-2 rounded-full bg-green-400 shadow shadow-green-200 flex-shrink-0"></span>`
+    : `<span class="w-2 h-2 rounded-full bg-gray-300 flex-shrink-0"></span>`;
   return `
-  <div class="injection-row bg-white rounded-xl p-3 flex items-center gap-2 group" style="border-left-color:${c}">
-    <span class="w-2 h-2 rounded-full flex-shrink-0 ${inj.published?'bg-green-400':'bg-gray-300'}"></span>
-    <div class="w-12 text-center flex-shrink-0">
-      <div class="text-xs font-bold text-indigo-600">${inj.scheduledAt}min</div>
+  <div class="injection-row bg-white rounded-xl overflow-hidden flex items-stretch gap-0 group shadow-sm border border-gray-100" style="border-left-color:${c}">
+    <!-- Bandeau plateforme -->
+    <div class="flex flex-col items-center justify-center gap-1 px-2.5 py-2 flex-shrink-0 text-white" style="${bg};min-width:52px">
+      ${logo}
+      <span class="text-white font-bold" style="font-size:9px;letter-spacing:.03em">${inj.platform}</span>
     </div>
-    <span class="text-sm flex-shrink-0">${ic}</span>
-    <span class="text-xs font-semibold flex-shrink-0" style="color:${c}">${inj.platform}</span>
-    <div class="flex-1 min-w-0">
-      <div class="text-xs font-semibold text-gray-700 truncate">${inj.account}</div>
-      <div class="text-xs text-gray-500 truncate">${inj.content}</div>
-      ${inj.attachments&&inj.attachments.length?`<div class="flex flex-wrap gap-1 mt-0.5">${inj.attachments.map(a=>`<span class="inline-flex items-center gap-0.5 text-xs bg-indigo-50 text-indigo-600 px-1.5 py-0.5 rounded-lg border border-indigo-100">${getFileIcon(a.type)} <span class="max-w-[80px] truncate">${a.name}</span></span>`).join('')}</div>`:''}
-    </div>
-    <span class="injection-pill ${bc[inj.botIntensity]||bc[1]} flex-shrink-0">🤖 ×${inj.botIntensity}</span>
-    <div class="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
-      <button onclick="doFlashPublish('${inj.id}')" title="${t('flashPublish')}"
-        class="text-xs bg-indigo-600 text-white px-2 py-1 rounded-lg hover:opacity-80">⚡</button>
-      <button onclick="doDeleteInjection('${inj.id}')" title="${t('delete')}"
-        class="text-xs bg-red-100 text-red-600 px-2 py-1 rounded-lg hover:bg-red-200">✕</button>
+    <!-- Contenu -->
+    <div class="flex flex-1 items-center gap-2.5 px-3 py-2 min-w-0">
+      ${pubDot}
+      <div class="flex flex-col items-center flex-shrink-0 w-10">
+        <span class="text-xs font-extrabold" style="color:${c}">${inj.scheduledAt}</span>
+        <span class="text-gray-400" style="font-size:9px">min</span>
+      </div>
+      <div class="flex-1 min-w-0">
+        <div class="text-xs font-semibold text-gray-700 truncate">${inj.account}</div>
+        <div class="text-xs text-gray-500 truncate mt-0.5">${inj.content}</div>
+        ${inj.attachments&&inj.attachments.length?`
+          <div class="flex flex-wrap gap-1 mt-1">
+            ${inj.attachments.map(a=>`<span class="inline-flex items-center gap-0.5 text-xs bg-indigo-50 text-indigo-600 px-1.5 py-0.5 rounded-lg border border-indigo-100">${getFileIcon(a.type)} <span class="max-w-[80px] truncate">${a.name}</span></span>`).join('')}
+          </div>`:''}
+      </div>
+      <span class="injection-pill ${bc[inj.botIntensity]||bc[1]} flex-shrink-0">🤖 ×${inj.botIntensity}</span>
+      <div class="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
+        <button onclick="doFlashPublish('${inj.id}')" title="${t('flashPublish')}"
+          class="text-xs bg-indigo-600 text-white px-2.5 py-1.5 rounded-lg hover:opacity-80 font-semibold">⚡</button>
+        <button onclick="doDeleteInjection('${inj.id}')" title="${t('delete')}"
+          class="text-xs bg-red-100 text-red-600 px-2.5 py-1.5 rounded-lg hover:bg-red-200">✕</button>
+      </div>
     </div>
   </div>`;
 }
@@ -2719,55 +2757,94 @@ function renderFeedHTML(posts, isAdmin=false){
 }
 
 function renderPostCard(post, isAdmin=false){
-  const color=pColor(post.platform);
-  const icon=pIcon(post.platform);
-  const tag=post.type==='noise'
-    ?'<span class="text-xs bg-orange-100 text-orange-600 px-1.5 py-0.5 rounded-full font-semibold">🤖 bruit</span>'
-    :post.type==='player'
-    ?'<span class="text-xs bg-blue-100 text-blue-600 px-1.5 py-0.5 rounded-full font-semibold">👤 joueur</span>'
-    :'<span class="text-xs bg-indigo-100 text-indigo-600 px-1.5 py-0.5 rounded-full font-semibold">📌 inj.</span>';
+  const color  = pColor(post.platform);
+  const bgStyle= pBg(post.platform);
+  const logo   = pSvg(post.platform, 13);
+  // Badge de type
+  const tag = post.type==='noise'
+    ? `<span class="post-tag-noise">🤖 bruit</span>`
+    : post.type==='player'
+    ? `<span class="post-tag-player">👤 joueur</span>`
+    : `<span class="post-tag-inj">📌 inj.</span>`;
+  // Initiales pour l'avatar
+  const initials = (post.account||'?').replace(/^@/,'').slice(0,2).toUpperCase();
+  // Replies
   const repliesHtml=(post.replies||[]).map(r=>`
-    <div class="ml-3 mt-1 pl-2 border-l-2 border-gray-100">
-      <span class="text-xs font-semibold text-gray-700">${r.author}</span>
-      <span class="text-xs text-gray-500 ml-1">${r.content}</span>
-      <span class="text-xs text-gray-300 ml-1">${ago(r.timestamp)}</span>
+    <div class="ml-10 mt-1.5 pl-3 border-l-2 border-gray-100 flex gap-2 items-start">
+      <div class="w-5 h-5 rounded-full flex-shrink-0 flex items-center justify-center text-white text-xs font-bold" style="${bgStyle}">
+        ${(r.author||'?').slice(0,1).toUpperCase()}
+      </div>
+      <div>
+        <span class="text-xs font-semibold text-gray-700">${r.author}</span>
+        <span class="text-xs text-gray-500 ml-1">${r.content}</span>
+        <span class="text-xs text-gray-300 ml-1">${ago(r.timestamp)}</span>
+      </div>
     </div>`).join('');
   const replyBoxId=`rb-${CSS.escape(String(post.id))}`;
   const deleteBtn=(isAdmin||post.type==='player')
     ?`<button onclick="doDeletePost('${post.id}')" title="${t('deletePost')}"
-        class="text-xs text-gray-300 hover:text-red-500 transition-colors ml-1">🗑</button>`:'';
+        class="text-gray-300 hover:text-red-400 transition-colors p-1 rounded-lg hover:bg-red-50" style="font-size:13px">🗑</button>`:'';
   return `
-  <div class="post-card bg-white rounded-xl p-2.5 border border-gray-100 shadow-sm" style="border-left:3px solid ${color}" data-post-id="${post.id}">
-    <div class="flex items-start gap-2">
-      <div class="w-7 h-7 rounded-full flex-shrink-0 flex items-center justify-center text-sm" style="background:${color}22">${icon}</div>
+  <div class="post-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-shadow" data-post-id="${post.id}">
+    <!-- Bandeau réseau -->
+    <div class="flex items-center justify-between px-3 py-1.5" style="${bgStyle}">
+      <div class="flex items-center gap-1.5 text-white">
+        <span class="opacity-90">${logo}</span>
+        <span class="text-xs font-bold tracking-wide opacity-90">${post.platform}</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        ${tag}
+        <span class="text-xs text-white/60">${ago(post.timestamp)}</span>
+        ${deleteBtn}
+      </div>
+    </div>
+    <!-- Corps du post -->
+    <div class="px-3 py-2.5 flex gap-2.5 items-start">
+      <!-- Avatar -->
+      <div class="w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center text-white text-xs font-bold shadow-sm" style="${bgStyle}">
+        ${initials}
+      </div>
       <div class="flex-1 min-w-0">
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <span class="text-xs font-bold text-gray-800">${post.account}</span>
-          <span class="text-xs px-1 py-0.5 rounded font-semibold text-white" style="background:${color};font-size:9px">${post.platform}</span>
-          ${tag}
-          <span class="text-xs text-gray-300 ml-auto">${ago(post.timestamp)}</span>
-          ${deleteBtn}
+        <!-- Auteur -->
+        <div class="flex items-center gap-1.5 mb-1">
+          <span class="text-xs font-bold text-gray-900">${post.account}</span>
+          <!-- coche vérifiée simulée -->
+          <svg viewBox="0 0 22 22" width="13" height="13" style="color:${color}"><path fill="currentColor" d="M20.396 11c-.018-.646-.215-1.275-.57-1.816-.354-.54-.852-.972-1.438-1.246.223-.607.27-1.264.14-1.897-.131-.634-.437-1.218-.882-1.687-.47-.445-1.053-.75-1.687-.882-.633-.13-1.29-.083-1.897.14-.273-.587-.704-1.086-1.245-1.44S11.647 1.62 11 1.604c-.646.017-1.273.213-1.813.568s-.969.854-1.24 1.44c-.608-.223-1.267-.272-1.902-.14-.635.13-1.22.436-1.69.882-.445.47-.749 1.055-.878 1.688-.13.633-.08 1.29.144 1.896-.587.274-1.087.705-1.443 1.245-.356.54-.555 1.17-.574 1.817.02.647.218 1.276.574 1.817.356.54.856.972 1.443 1.245-.224.606-.274 1.263-.144 1.896.13.634.433 1.218.877 1.688.47.443 1.054.747 1.687.878.633.132 1.29.084 1.897-.136.274.586.705 1.084 1.246 1.439.54.354 1.17.551 1.816.569.647-.016 1.276-.213 1.817-.567s.972-.854 1.245-1.44c.604.239 1.266.296 1.903.164.636-.132 1.22-.447 1.68-.907.46-.46.776-1.044.908-1.681s.075-1.299-.165-1.903c.586-.274 1.084-.705 1.439-1.246.354-.54.551-1.17.569-1.816zM9.662 14.85l-3.429-3.428 1.293-1.302 2.072 2.072 4.4-4.794 1.347 1.246z"/></svg>
         </div>
-        <p class="text-xs text-gray-700 mt-0.5 leading-relaxed">${post.content}</p>
+        <!-- Contenu -->
+        <p class="text-sm text-gray-800 leading-relaxed">${post.content}</p>
         ${renderAttachInPost(post.attachments)}
+        <!-- Réponses -->
         ${repliesHtml}
-        <div class="flex items-center gap-2 mt-1.5">
+        <!-- Actions like/share/reply -->
+        <div class="flex items-center gap-3 mt-2.5 pt-2 border-t border-gray-50">
           <button data-like="${post.id}" onclick="doLikePost('${post.id}')"
-            class="text-xs text-gray-400 hover:text-red-500 transition-colors">❤️ ${post.likes||0}</button>
-          <span class="text-xs text-gray-300">🔁 ${post.shares||0}</span>
+            class="flex items-center gap-1 text-xs text-gray-400 hover:text-red-500 transition-colors">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+            ${post.likes||0}
+          </button>
+          <span class="flex items-center gap-1 text-xs text-gray-400">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+            ${post.shares||0}
+          </span>
           <button onclick="toggleReply('${post.id}')"
-            class="text-xs text-gray-400 hover:text-indigo-600 transition-colors">💬 ${t('reply')}</button>
+            class="flex items-center gap-1 text-xs text-gray-400 hover:text-indigo-600 transition-colors ml-auto">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            ${t('reply')} ${(post.replies||[]).length>0?`(${post.replies.length})`:''}
+          </button>
         </div>
-        <div id="${replyBoxId}" class="reply-box hidden">
-          <input type="text" placeholder="${t('writeReply')}"
-            class="flex-1 text-xs border border-gray-200 rounded-lg px-2 py-1.5 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
-            onkeydown="if(event.key==='Enter')sendReply('${post.id}',this)"/>
-          <button onclick="sendReplyBtn('${post.id}')"
-            class="text-xs bg-indigo-600 text-white px-2 py-1 rounded-lg hover:opacity-80">↩</button>
+        <div id="${replyBoxId}" class="reply-box hidden mt-2">
+          <div class="flex gap-2">
+            <input type="text" placeholder="${t('writeReply')}"
+              class="flex-1 text-xs border border-gray-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-indigo-400 focus:outline-none"
+              onkeydown="if(event.key==='Enter')sendReply('${post.id}',this)"/>
+            <button onclick="sendReplyBtn('${post.id}')"
+              class="text-xs text-white px-3 py-2 rounded-xl hover:opacity-80 flex-shrink-0" style="${bgStyle}">↩</button>
+          </div>
         </div>
       </div>
     </div>
-  </div>`;
+  </div>`
 }
 
 function toggleReply(postId){
@@ -2815,9 +2892,17 @@ function renderPlayerPage(){
   // Filter by tab
   const filtered=tab==='all'?posts:posts.filter(p=>p.platform===tab);
 
-  const tabBtn=(id,ic,lbl,cnt)=>`<button onclick="setPlayerTab('${id}')"
-    class="flex items-center gap-1.5 px-4 py-2 border-b-2 text-sm font-semibold transition-all whitespace-nowrap ${(STATE.playerTab||'all')===id?'border-indigo-600 text-indigo-700':'border-transparent text-gray-500 hover:text-indigo-600'}">
-    ${ic} ${lbl} <span class="bg-gray-100 text-gray-500 text-xs px-1.5 rounded-full">${cnt}</span></button>`;
+  const tabBtn=(id,_ic,lbl,cnt)=>{
+    const isActive=(STATE.playerTab||'all')===id;
+    const color = id==='all' ? '#451DC7' : pColor(id);
+    const activeStyle = isActive ? `border-color:${color};color:${color}` : '';
+    const label = id==='all' ? t('allPlatforms') : lbl;
+    return `<button onclick="setPlayerTab('${id}')"
+      class="flex items-center gap-1.5 px-4 py-2 border-b-2 text-sm font-semibold transition-all whitespace-nowrap ${isActive?'border-indigo-600':'border-transparent text-gray-500 hover:text-indigo-600'}"
+      style="${activeStyle}">
+      <span class="flex items-center">${id==='all'?'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>':pSvg(id,14)}</span>
+      ${label} <span class="bg-gray-100 text-gray-500 text-xs px-1.5 rounded-full">${cnt}</span></button>`;
+  };
   const filterBtn=(v,lbl)=>`<button onclick="setPlayerFilter('${v}')" class="filter-chip ${_playerFilterSort===v?'active':''}"> ${lbl}</button>`;
 
   return `
@@ -2865,8 +2950,8 @@ function renderPlayerPage(){
     <!-- Platform tabs + filter bar -->
     <div class="bg-white border-b border-gray-200 flex-shrink-0">
       <div class="flex items-center gap-0 overflow-x-auto px-2 pt-1">
-        ${tabBtn('all','🌐',t('allPlatforms'),STATE.publishedPosts.length)}
-        ${platforms.map(p=>tabBtn(p,pIcon(p),p,STATE.publishedPosts.filter(x=>x.platform===p).length)).join('')}
+        ${tabBtn('all','','t_all',STATE.publishedPosts.length)}
+        ${platforms.map(p=>tabBtn(p,'',p,STATE.publishedPosts.filter(x=>x.platform===p).length)).join('')}
       </div>
       <div class="flex items-center gap-2 px-3 pb-2 pt-1">
         <span class="text-xs text-gray-400 mr-1">Trier par:</span>

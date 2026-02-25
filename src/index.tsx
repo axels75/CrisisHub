@@ -54,13 +54,21 @@ app.get('*', (c) => {
     .wave-gradient { background: linear-gradient(135deg, #451DC7 0%, #25106B 100%); }
     .wave-gradient-light { background: linear-gradient(135deg, #6B45E8 0%, #451DC7 100%); }
     .glass { background: rgba(255,255,255,0.08); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.15); }
-    .post-card { transition: all 0.2s ease; }
-    .post-card:hover { transform: translateY(-1px); box-shadow: 0 8px 30px rgba(69,29,199,0.12); }
+
+    /* ── Post cards ─────────────────────────────────────────── */
+    .post-card { transition: transform 0.18s ease, box-shadow 0.18s ease; }
+    .post-card:hover { transform: translateY(-2px); box-shadow: 0 10px 35px rgba(69,29,199,0.13); }
+
+    /* Type-badges inside post header */
+    .post-tag-noise  { font-size:11px; font-weight:700; padding:1px 8px; border-radius:999px; background:rgba(255,255,255,0.25); color:#fff; }
+    .post-tag-player { font-size:11px; font-weight:700; padding:1px 8px; border-radius:999px; background:rgba(255,255,255,0.25); color:#fff; }
+    .post-tag-inj    { font-size:11px; font-weight:700; padding:1px 8px; border-radius:999px; background:rgba(255,255,255,0.25); color:#fff; }
+
+    /* ── Timeline injections ────────────────────────────────── */
+    .injection-row { border-left: 4px solid transparent; border-radius: 12px; transition: background 0.15s; }
     .injection-row:hover { background: #f8f6ff; }
-    .platform-x { border-left: 3px solid #000; }
-    .platform-facebook { border-left: 3px solid #1877F2; }
-    .platform-instagram { border-left: 3px solid #E4405F; }
-    .platform-reddit { border-left: 3px solid #FF4500; }
+    .inj-platform-badge { display:inline-flex; align-items:center; gap:5px; padding:3px 10px; border-radius:999px; font-size:11px; font-weight:700; color:#fff; }
+
     .badge-bot-1 { background: #d1fae5; color: #065f46; }
     .badge-bot-2 { background: #fef3c7; color: #92400e; }
     .badge-bot-3 { background: #fed7aa; color: #9a3412; }
@@ -82,14 +90,12 @@ app.get('*', (c) => {
     @keyframes overlayIn { from { opacity: 0; } to { opacity: 1; } }
     .modal-box { animation: modalIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); }
     @keyframes modalIn { from { opacity: 0; transform: scale(0.9) translateY(20px); } to { opacity: 1; transform: scale(1) translateY(0); } }
-    .x-platform { background: #000; }
-    .facebook-platform { background: #1877F2; }
-    .instagram-platform { background: linear-gradient(45deg, #f09433, #e6683c, #dc2743, #cc2366, #bc1888); }
-    .reddit-platform { background: #FF4500; }
     .nav-tab.active { background: white; color: #451DC7; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
     .sidebar-item.active { background: rgba(255,255,255,0.15); }
     .sidebar-item:hover { background: rgba(255,255,255,0.1); }
     .injection-pill { font-size: 11px; padding: 2px 8px; border-radius: 20px; font-weight: 600; }
+    .reply-box { display:none; }
+    .reply-box:not(.hidden) { display:block; }
   </style>
 </head>
 <body class="bg-gray-50">
