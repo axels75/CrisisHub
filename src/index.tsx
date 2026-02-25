@@ -88,9 +88,10 @@ app.get('*', (c) => {
     .injection-pill { font-size: 11px; padding: 2px 8px; border-radius: 20px; font-weight: 600; }
   </style>
 </head>
-<body class="bg-gray-50 h-screen overflow-hidden">
+<body class="bg-gray-50">
 <div id="app"></div>
 <div id="toast-container"></div>
+<link rel="stylesheet" href="/static/style.css"/>
 <script src="/static/app.js"></script>
 </body>
 </html>`)
