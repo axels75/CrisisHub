@@ -322,85 +322,93 @@ function ago(ts){
   if(d<60) return d+'s'; if(d<3600) return Math.floor(d/60)+'min'; return Math.floor(d/3600)+'h';
 }
 
-// ─── PERSISTENCE ─────────────────────────────────────────────
-const POSTS_KEY = APP_KEY + '_posts'; // clé séparée pour sync cross-tab
+// ─── PERSISTENCE (API KV — multi-appareils) ──────────────────
+// Toutes les données sont stockées dans Cloudflare KV via l'API.
+// localStorage est utilisé uniquement comme cache de session locale
+// pour restaurer l'utilisateur connecté après rechargement de page.
+// ─────────────────────────────────────────────────────────────
 
+const POSTS_KEY = APP_KEY + '_posts'; // clé localStorage pour cache local
+
+let _saveStateDebounceTimer = null;
+
+// Sauvegarde l'état global (rooms, accounts, lang) vers l'API KV
 function saveState(){
+  // Cache local pour restaurer la session après reload
   try{
-    localStorage.setItem(APP_KEY, JSON.stringify({
-      lang:STATE.lang, accounts:STATE.accounts, rooms:STATE.rooms,
-      currentUser:STATE.currentUser, activeRoomId:STATE.activeRoomId,
-      noiseActive:STATE.noiseActive,
+    localStorage.setItem(APP_KEY+'_session', JSON.stringify({
+      lang: STATE.lang,
+      currentUser: STATE.currentUser,
+      activeRoomId: STATE.activeRoomId,
     }));
   }catch(e){}
-  // CRITICAL: saveState() NEVER calls render()
+
+  // Debounce : on attend 400ms avant d'envoyer pour éviter les rafales
+  clearTimeout(_saveStateDebounceTimer);
+  _saveStateDebounceTimer = setTimeout(()=>{
+    fetch('/api/state', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        lang: STATE.lang,
+        accounts: STATE.accounts,
+        rooms: STATE.rooms,
+      })
+    }).catch(()=>{}); // fire-and-forget
+  }, 400);
 }
+
+// Sauvegarde les posts d'une room vers l'API KV
 function savePosts(){
-  // Sérialise publishedPosts et playerPosts pour synchronisation cross-tab
+  if(!STATE.activeRoomId) return;
+  fetch(`/api/posts/${STATE.activeRoomId}`, {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({
+      publishedPosts: STATE.publishedPosts,
+      playerPosts: STATE.playerPosts,
+    })
+  }).catch(()=>{});
+}
+
+// Charge les posts depuis l'API KV (appelé au join joueur + polling)
+async function loadPosts(){
+  if(!STATE.activeRoomId) return;
   try{
-    localStorage.setItem(POSTS_KEY, JSON.stringify({
-      roomId:STATE.activeRoomId,
-      publishedPosts:STATE.publishedPosts,
-      playerPosts:STATE.playerPosts,
-      ts:Date.now(),
-    }));
+    const res = await fetch(`/api/posts/${STATE.activeRoomId}`);
+    if(!res.ok) return;
+    const d = await res.json();
+    STATE.publishedPosts = d.publishedPosts || [];
+    STATE.playerPosts    = d.playerPosts    || [];
   }catch(e){}
 }
-function loadPosts(){
-  // Recharge les posts depuis localStorage (appelé au login joueur et via StorageEvent)
+
+// Charge l'état global depuis l'API KV au démarrage
+async function loadState(){
+  // 1. Restaurer session locale (utilisateur connecté, langue)
   try{
-    const d=JSON.parse(localStorage.getItem(POSTS_KEY)||'null');
-    if(!d||d.roomId!==STATE.activeRoomId) return;
-    STATE.publishedPosts=d.publishedPosts||[];
-    STATE.playerPosts=d.playerPosts||[];
-  }catch(e){}
-}
-function loadState(){
-  try{
-    const d=JSON.parse(localStorage.getItem(APP_KEY)||'null');
-    if(!d) return;
-    STATE.lang=d.lang||'fr';
-    STATE.accounts=d.accounts||[];
-    STATE.rooms=d.rooms||[];
-    STATE.currentUser=d.currentUser||null;
-    STATE.activeRoomId=d.activeRoomId||null;
-    STATE.noiseActive=d.noiseActive||false;
-    if(STATE.currentUser){
-      STATE.screen=STATE.currentUser.role==='organizer'?'admin':'player';
+    const session = JSON.parse(localStorage.getItem(APP_KEY+'_session')||'null');
+    if(session){
+      STATE.lang = session.lang || 'fr';
+      STATE.currentUser = session.currentUser || null;
+      STATE.activeRoomId = session.activeRoomId || null;
+      if(STATE.currentUser){
+        STATE.screen = STATE.currentUser.role === 'organizer' ? 'admin' : 'player';
+      }
     }
   }catch(e){}
+
+  // 2. Charger rooms + accounts depuis KV
+  try{
+    const res = await fetch('/api/state');
+    if(!res.ok) return;
+    const d = await res.json();
+    STATE.accounts = d.accounts || [];
+    STATE.rooms    = d.rooms    || [];
+    if(!STATE.currentUser && d.lang) STATE.lang = d.lang;
+  }catch(e){}
 }
-// ─── CROSS-TAB SYNC ───────────────────────────────────────────
-window.addEventListener('storage', e=>{
-  if(e.key===POSTS_KEY && e.newValue){
-    try{
-      const d=JSON.parse(e.newValue);
-      if(!d||d.roomId!==STATE.activeRoomId) return;
-      STATE.publishedPosts=d.publishedPosts||[];
-      STATE.playerPosts=d.playerPosts||[];
-      // Mettre à jour les vues sans reconstruire le DOM entier
-      if(STATE.screen==='player') renderPlayerFeed();
-      else if(STATE.screen==='admin'){
-        renderSimulator();
-        renderTimerUI();
-        if(STATE.adminTab==='monitoring') renderCharts();
-      }
-    }catch(err){}
-  }
-  // Sync des rooms (ajout/modif par l'admin visible par les joueurs)
-  if(e.key===APP_KEY && e.newValue){
-    try{
-      const d=JSON.parse(e.newValue);
-      if(!d) return;
-      STATE.rooms=d.rooms||STATE.rooms;
-      // Si joueur, mettre à jour la simulation (running state)
-      if(STATE.screen==='player'){
-        const room=getRoom();
-        if(room&&d.simulation) STATE.simulation=d.simulation;
-      }
-    }catch(err){}
-  }
-});
+
 
 // ─── TOAST ───────────────────────────────────────────────────
 function showToast(msg,type='success'){
@@ -919,8 +927,21 @@ function doLogin(email,pw){
   showToast(t('successLoggedIn'),'success');
   renderFull();
 }
-function doGuestJoin(code,teamName,roomPw,playerEmail){
-  const room=STATE.rooms.find(r=>r.inviteCode===code.trim().toUpperCase());
+async function doGuestJoin(code,teamName,roomPw,playerEmail){
+  // Chercher d'abord dans l'état local (déjà chargé), sinon appeler l'API
+  let room=STATE.rooms.find(r=>r.inviteCode===code.trim().toUpperCase());
+  if(!room){
+    // Recharger l'état depuis KV au cas où un autre appareil a créé la room
+    try{
+      const res=await fetch('/api/state');
+      if(res.ok){
+        const d=await res.json();
+        STATE.accounts=d.accounts||STATE.accounts;
+        STATE.rooms=d.rooms||STATE.rooms;
+        room=STATE.rooms.find(r=>r.inviteCode===code.trim().toUpperCase());
+      }
+    }catch(e){}
+  }
   if(!room){showToast(t('errorRoomCode'),'error');return;}
   // Check room password if set
   if(room.password && room.password.trim()!==''){
@@ -955,14 +976,13 @@ function doGuestJoin(code,teamName,roomPw,playerEmail){
     }
   }
 
-  const gname=email?`${finalTeamName} (${email})`:finalTeamName;
   const displayName=finalTeamName||(email||'Invité');
 
   STATE.currentUser={email:email||null,name:displayName,role:'player',roomId:room.id};
   STATE.activeRoomId=room.id;
   STATE.screen='player';
-  // Load existing posts for this room
-  loadPosts();
+  // Load existing posts for this room from KV
+  await loadPosts();
 
   const ri=STATE.rooms.indexOf(room)+1;
   const ti=room.teams.length+1;
@@ -982,8 +1002,10 @@ function doGuestJoin(code,teamName,roomPw,playerEmail){
   renderFull();
 }
 function doLogout(){
+  stopPolling();
   STATE.currentUser=null; STATE.screen='auth'; STATE.activeRoomId=null;
   STATE.authTab='login'; STATE.publishedPosts=[]; STATE.playerPosts=[];
+  try{ localStorage.removeItem(APP_KEY+'_session'); }catch(e){}
   saveState(); renderFull();
 }
 
@@ -1018,9 +1040,11 @@ function doOpenRoom(id){
   const room=getRoom();
   if(room) room.injections.forEach(i=>i.published=false);
   saveState(); renderFull();
+  startPolling(); // Démarrer la sync multi-appareils
 }
 function doBackToRooms(){
   pauseTimer();
+  stopPolling();
   STATE.simulation.elapsed=0;
   STATE.activeRoomId=null;
   saveState(); renderFull();
@@ -3552,9 +3576,60 @@ async function exportFullPDF(){
 }
 
 // ─── INIT ─────────────────────────────────────────────────────
-function init(){
-  loadState();
-  // Create demo account if none exist
+let _pollInterval = null;
+
+// Polling : synchronise posts + rooms toutes les 3s
+function startPolling(){
+  if(_pollInterval) clearInterval(_pollInterval);
+  _pollInterval = setInterval(async ()=>{
+    if(!STATE.activeRoomId) return;
+    try{
+      // Recharger les posts
+      const rp = await fetch(`/api/posts/${STATE.activeRoomId}`);
+      if(rp.ok){
+        const d = await rp.json();
+        const prevCount = STATE.publishedPosts.length;
+        STATE.publishedPosts = d.publishedPosts || [];
+        STATE.playerPosts    = d.playerPosts    || [];
+        // Mettre à jour le feed si nouveaux posts
+        if(STATE.publishedPosts.length !== prevCount){
+          if(STATE.screen==='player') renderPlayerFeed();
+          else if(STATE.screen==='admin'){ renderSimulator(); renderTimerUI(); }
+        }
+      }
+      // Recharger les rooms (pour voir les équipes qui rejoignent, etc.)
+      const rs = await fetch('/api/state');
+      if(rs.ok){
+        const d = await rs.json();
+        STATE.rooms = d.rooms || STATE.rooms;
+        // Re-render équipes si onglet ouvert
+        if(STATE.screen==='admin' && STATE.adminTab==='teams'){
+          const room=getRoom();
+          const tc=document.getElementById('admin-tab-content');
+          if(tc&&room) tc.innerHTML=renderTeamsTab(room);
+        }
+      }
+    }catch(e){}
+  }, 3000);
+}
+
+function stopPolling(){
+  if(_pollInterval){ clearInterval(_pollInterval); _pollInterval=null; }
+}
+
+async function init(){
+  // Afficher un spinner pendant le chargement
+  const app=document.getElementById('app');
+  if(app) app.innerHTML=`<div class="min-h-screen flex items-center justify-center bg-gray-50">
+    <div class="text-center">
+      <div class="ch-spinner mx-auto mb-4"></div>
+      <p class="text-sm text-gray-400 font-medium">Chargement de CrisisHub…</p>
+    </div>
+  </div>`;
+
+  await loadState();
+
+  // Créer le compte démo si absent
   if(!STATE.accounts.find(a=>a.email==='demo@wavestone.com')){
     STATE.accounts.push({
       email:'demo@wavestone.com', name:'Demo Organizer',
@@ -3562,6 +3637,15 @@ function init(){
     });
     saveState();
   }
+
+  // Si un joueur est déjà connecté (session restaurée), recharger ses posts
+  if(STATE.currentUser && STATE.currentUser.role==='player' && STATE.activeRoomId){
+    await loadPosts();
+  }
+
   renderFull();
+
+  // Démarrer le polling dès qu'on est dans une room
+  if(STATE.activeRoomId) startPolling();
 }
 document.addEventListener('DOMContentLoaded', init);
