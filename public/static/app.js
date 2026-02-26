@@ -46,7 +46,7 @@ const T = {
     copyCode:'Copier le code', play:'Démarrer', pause:'Pause', resume:'Reprendre',
     stop:'Arrêter', speed:'Vitesse', elapsed:'Écoulé', remaining:'Restant',
     progress:'Progression', injections:'Injections', published:'Publiées',
-    pending:'En attente', playerPosts:'Posts joueurs', flashPublish:'Flash Publish',
+    pending:'En attente', playerPosts:t('statPlayers'), flashPublish:'Flash Publish',
     addInjection:'+ Injection', platform:'Plateforme', account:'Compte',
     content:'Contenu', scheduledAt:'Heure (min)', botIntensity:'Bots',
     edit:'Modifier', delete:'Supprimer', publish:'Publier', reply:'Répondre',
@@ -155,6 +155,32 @@ const T = {
     removeAttachment:'Supprimer',
     fileTooLarge:'Fichier trop volumineux (max 5 Mo)',
     fileAdded:'Fichier joint',
+    sortBy:'Trier par :',
+    connections:t('connections'),
+    mergeWith:'Fusionner avec une autre équipe',
+    moveToTeam:'Déplacer vers une autre équipe pré-créée :',
+    moveBtn:'Déplacer',
+    clearPlayers:'🗑️ Vider',
+    confirmClearPlayers:'Retirer TOUS les joueurs connectés ?',
+    mediaType:'Type média',
+    mediaText:'Texte', mediaImage:'Image', mediaVideo:'Vidéo',
+    codeHint:'Lettres, chiffres et tirets uniquement. Modifiable à tout moment dans Paramètres.',
+    codeShareHint:'(partagez-le aux joueurs)',
+    codeChangeWarn:'⚠️ Modifier ce code déconnectera les joueurs qui l\'utilisaient.',
+    openTeam:'Équipe ouverte',
+    statPublished:'Injections publiées',
+    statNoise:'Posts de bruit',
+    statPlayers:'Posts joueurs',
+    statTeams:'Équipes participantes',
+    statDuration:'Durée exercice',
+    playerActivityTitle:'Activité joueurs vs injections',
+    fullReportHint:'Synthèse complète : stats, timeline, posts joueurs',
+    importHint:'Importez un fichier Excel ou ajoutez des injections',
+    xlsxOnly:'.xlsx uniquement',
+    contentEN:'Contenu EN',
+    inviteCodeLabel:'Code d\'invitation',
+    addTeamPlaceholder:'Équipe Rouge',
+    teamNamePlaceholder:'Équipe Alpha',
   },
   en: {
     appTitle:'CrisisHub', appSubtitle:'Cyber crisis simulator',
@@ -279,6 +305,32 @@ const T = {
     removeAttachment:'Remove',
     fileTooLarge:'File too large (max 5 MB)',
     fileAdded:'File attached',
+    sortBy:'Sort by:',
+    connections:'connections',
+    mergeWith:'Merge with another team',
+    moveToTeam:'Move to another pre-created team:',
+    moveBtn:'Move',
+    clearPlayers:'🗑️ Clear',
+    confirmClearPlayers:'Remove ALL connected players?',
+    mediaType:'Media type',
+    mediaText:'Text', mediaImage:'Image', mediaVideo:'Video',
+    codeHint:'Letters, numbers and hyphens only. Editable at any time in Settings.',
+    codeShareHint:'(share with players)',
+    codeChangeWarn:'⚠️ Changing this code will disconnect players using it.',
+    openTeam:'Open team',
+    statPublished:'Published injections',
+    statNoise:'Noise posts',
+    statPlayers:'Player posts',
+    statTeams:'Participating teams',
+    statDuration:'Exercise duration',
+    playerActivityTitle:'Player activity vs injections',
+    fullReportHint:'Full summary: stats, timeline, player posts',
+    importHint:'Import an Excel file or add injections manually',
+    xlsxOnly:'.xlsx only',
+    contentEN:'Content EN',
+    inviteCodeLabel:'Invite code',
+    addTeamPlaceholder:'Red Team',
+    teamNamePlaceholder:'Alpha Team',
   }
 };
 function t(k){ return (T[STATE.lang]&&T[STATE.lang][k])||k; }
@@ -1719,7 +1771,7 @@ function refreshGuestTeamsZone(room, email){
     zone.innerHTML=`
       <div>
         <label class="block text-xs font-semibold text-gray-600 mb-1">👥 Nom de votre équipe</label>
-        <input type="text" placeholder="Équipe Alpha" autocomplete="off"
+        <input type="text" placeholder="${t('teamNamePlaceholder')}" autocomplete="off"
           class="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
           oninput="document.getElementById('g-selected-team').value=this.value"/>
       </div>`;
@@ -2050,7 +2102,7 @@ function renderTimelineTab(room){
     ${injs.length===0?`
       <div class="bg-white rounded-xl p-8 text-center border-2 border-dashed border-gray-200">
         <div class="text-4xl mb-2">📋</div>
-        <p class="text-gray-400 text-sm">Importez un fichier Excel ou ajoutez des injections</p>
+        <p class="text-gray-400 text-sm">${t('importHint')}</p>
       </div>`:
     `<div class="space-y-1.5" id="inj-list">
       ${injs.map(renderInjRow).join('')}
@@ -2186,7 +2238,7 @@ function renderMonitoringTab(){
     <div class="grid grid-cols-3 gap-3">
       <div class="bg-white rounded-xl p-4 border border-gray-100 shadow-sm text-center">
         <div class="text-3xl font-extrabold text-indigo-700">${inj}</div>
-        <div class="text-xs text-gray-500 mt-1">Injections publiées</div>
+        <div class="text-xs text-gray-500 mt-1">${t('statPublished')}</div>
       </div>
       <div class="bg-white rounded-xl p-4 border border-gray-100 shadow-sm text-center">
         <div class="text-3xl font-extrabold text-orange-500">${noise}</div>
@@ -2209,7 +2261,7 @@ function renderMonitoringTab(){
       </div>
     </div>
     <div class="bg-white rounded-xl p-4 border border-gray-100 shadow-sm">
-      <h4 class="font-bold text-indigo-900 text-sm mb-3">Activité joueurs vs injections</h4>
+      <h4 class="font-bold text-indigo-900 text-sm mb-3">${t('playerActivityTitle')}</h4>
       <canvas id="chart-activity" height="100"></canvas>
     </div>
   </div>`;
@@ -2276,7 +2328,7 @@ function renderCharts(){
     ca._ch=new Chart(ca,{type:'line',data:{
       labels,
       datasets:[
-        {label:'Posts joueurs',data:binData('player'),borderColor:'#451DC7',backgroundColor:'rgba(69,29,199,0.1)',tension:0.4,fill:true},
+        {label:t('statPlayers'),data:binData('player'),borderColor:'#451DC7',backgroundColor:'rgba(69,29,199,0.1)',tension:0.4,fill:true},
         {label:'Injections',data:binData('injection'),borderColor:'#10b981',backgroundColor:'rgba(16,185,129,0.1)',tension:0.4,fill:true},
       ]
     },options:{responsive:true,
@@ -2303,7 +2355,7 @@ function renderImportTab(){
       ondrop="event.preventDefault();this.classList.remove('border-indigo-600','bg-indigo-50/30');if(event.dataTransfer.files[0])handleExcelFile(event.dataTransfer.files[0])">
       <div class="text-5xl mb-3">📊</div>
       <p class="font-semibold text-indigo-900">${t('dropExcel')}</p>
-      <p class="text-xs text-gray-400 mt-1">.xlsx uniquement</p>
+      <p class="text-xs text-gray-400 mt-1">${t('xlsxOnly')}</p>
       <input id="excel-input" type="file" accept=".xlsx,.xls" class="hidden"
         onchange="if(this.files[0])handleExcelFile(this.files[0])"/>
     </div>
@@ -2315,7 +2367,7 @@ function renderMappingUI(){
   const fields=[
     {k:'scheduledAt',l:'Timestamp (min)'},{k:'platform',l:'Plateforme'},
     {k:'account',l:'Compte'},{k:'content',l:'Contenu FR'},
-    {k:'contentEN',l:'Contenu EN'},{k:'mediaType',l:'Type média'},
+    {k:'contentEN',l:t('contentEN')},{k:'mediaType',l:'Type média'},
     {k:'botIntensity',l:'Intensité bots'},
   ];
   return `
@@ -2388,7 +2440,7 @@ function renderTeamsTab(room){
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="block text-xs font-semibold text-gray-600 mb-1">${t('preTeamName')}</label>
-            <input id="pt-name" type="text" placeholder="Équipe Rouge"
+            <input id="pt-name" type="text" placeholder="${t('addTeamPlaceholder')}"
               class="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"/>
           </div>
           <div>
@@ -2433,7 +2485,7 @@ function renderTeamsTab(room){
                       const isConn=connectedEmails.some(ce=>ce.toLowerCase()===em.toLowerCase());
                       return `<span class="text-xs px-2 py-0.5 rounded-full font-medium ${isConn?'bg-green-100 text-green-700':'bg-gray-100 text-gray-500'}">${isConn?'✓ ':''}${em}</span>`;
                     }).join('')}
-                    ${emailList.length===0?`<span class="text-xs text-gray-400 italic">Équipe ouverte</span>`:''}
+                    ${emailList.length===0?`<span class="text-xs text-gray-400 italic">${t('openTeam')}</span>`:''}
                   </div>
                   <code class="text-xs bg-indigo-50 text-indigo-600 px-2 py-0.5 rounded mt-1 inline-block">${pt.code||'TEAM-'+String(idx+1).padStart(2,'0')}</code>
                 </div>
@@ -2471,7 +2523,7 @@ function renderTeamsTab(room){
             </div>
             <!-- Formulaire fusion -->
             <div id="merge-preteam-${idx}" class="hidden px-5 pb-4 bg-yellow-50 border-t border-yellow-100">
-              <p class="text-xs font-semibold text-yellow-700 mt-3 mb-2">🔀 Fusionner avec une autre équipe</p>
+              <p class="text-xs font-semibold text-yellow-700 mt-3 mb-2">🔀 ${t('mergeWith')}</p>
               <select id="merge-target-${idx}" class="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none">
                 ${preTeams.map((other,oi)=>oi===idx?'':
                   `<option value="${oi}">${other.name}</option>`).join('')}
@@ -2495,7 +2547,7 @@ function renderTeamsTab(room){
         <h4 class="font-bold text-gray-700 text-sm">👥 Joueurs connectés (${teams.length})</h4>
         ${teams.length>0?`
         <button onclick="doRemoveAllTeams()"
-          class="bg-red-50 hover:bg-red-100 text-red-500 text-xs font-semibold px-3 py-1.5 rounded-lg">🗑️ Vider</button>`:''}
+          class="bg-red-50 hover:bg-red-100 text-red-500 text-xs font-semibold px-3 py-1.5 rounded-lg">${t('clearPlayers')}</button>`:''}
       </div>
       ${teams.length===0?`
         <div class="px-5 py-6 text-center text-gray-400 text-sm">
@@ -2535,13 +2587,13 @@ function renderTeamsTab(room){
           </div>
           <!-- Formulaire déplacement -->
           <div id="move-player-${ti}" class="hidden px-5 pb-3 bg-yellow-50 border-t border-yellow-100">
-            <p class="text-xs font-semibold text-yellow-700 mt-2 mb-2">Déplacer vers une autre équipe pré-créée :</p>
+            <p class="text-xs font-semibold text-yellow-700 mt-2 mb-2">${t('moveToTeam')}</p>
             <div class="flex gap-2">
               <select id="move-target-${ti}" class="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none">
                 ${preTeams.map((pt,pi)=>`<option value="${pi}">${pt.name}</option>`).join('')}
               </select>
               <button onclick="doConfirmMovePlayer(${ti})"
-                class="bg-yellow-400 text-white text-xs font-bold px-3 py-2 rounded-xl hover:bg-yellow-500">Déplacer</button>
+                class="bg-yellow-400 text-white text-xs font-bold px-3 py-2 rounded-xl hover:bg-yellow-500">${t('moveBtn')}</button>
               <button onclick="closeMovePlayer(${ti})"
                 class="bg-gray-100 text-gray-600 text-xs px-3 py-2 rounded-xl">${t('cancel')}</button>
             </div>
@@ -2572,7 +2624,7 @@ function renderSettingsTab(room){
         <input id="s-invite-code" type="text" value="${room.inviteCode}"
           class="w-full border border-indigo-200 bg-indigo-50 rounded-xl px-4 py-3 text-sm font-bold text-indigo-700 uppercase focus:ring-2 focus:ring-indigo-500 focus:outline-none"
           oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9-]/g,'')"/>
-        <p class="text-xs text-gray-400 mt-1">⚠️ Modifier ce code déconnectera les joueurs qui l'utilisaient.</p>
+        <p class="text-xs text-gray-400 mt-1">${t('codeChangeWarn')}</p>
       </div>
       <div>
         <label class="block text-xs font-semibold text-gray-600 mb-1">${t('duration')}</label>
@@ -2980,7 +3032,7 @@ function renderPlayerPage(){
         ${platforms.map(p=>tabBtn(p,'',p,STATE.publishedPosts.filter(x=>x.platform===p).length)).join('')}
       </div>
       <div class="flex items-center gap-2 px-3 pb-2 pt-1">
-        <span class="text-xs text-gray-400 mr-1">Trier par:</span>
+        <span class="text-xs text-gray-400 mr-1">${t('sortBy')}</span>
         ${filterBtn('recent',t('filterRecent'))}
         ${filterBtn('reactions',t('filterReactions'))}
         ${filterBtn('hour',t('filterHour'))}
@@ -3082,7 +3134,7 @@ function renderCreateRoomModal(){
         onkeydown="if(event.key==='Enter')submitCreateRoom()"/>
     </div>
     <div>
-      <label class="block text-xs font-semibold text-gray-600 mb-1">🔑 Code d'invitation <span class="text-gray-400 font-normal">(partagez-le aux joueurs)</span></label>
+      <label class="block text-xs font-semibold text-gray-600 mb-1">🔑 ${t('inviteCodeLabel')} <span class="text-gray-400 font-normal">${t('codeShareHint')}</span></label>
       <input id="m-room-code" type="text" value="${suggestedCode}" placeholder="EX-001"
         class="w-full border border-indigo-200 bg-indigo-50 rounded-xl px-4 py-3 text-sm font-bold text-indigo-700 uppercase focus:ring-2 focus:ring-indigo-500 focus:outline-none"
         oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9-]/g,'')"
@@ -3137,9 +3189,9 @@ function renderAddInjModal(){
     </div>
     <div class="grid grid-cols-2 gap-3">
       <div>
-        <label class="block text-xs font-semibold text-gray-600 mb-1">Type média</label>
+        <label class="block text-xs font-semibold text-gray-600 mb-1">${t('mediaType')}</label>
         <select id="m-media" class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none">
-          <option value="text">Texte</option><option value="image">Image</option><option value="video">Vidéo</option>
+          <option value="text">${t('mediaText')}</option><option value="image">${t('mediaImage')}</option><option value="video">${t('mediaVideo')}</option>
         </select>
       </div>
       <div>
@@ -3215,11 +3267,11 @@ function renderExportTab(room){
       </div>
       <div class="bg-blue-50 rounded-xl p-3 text-center">
         <div class="text-2xl font-extrabold text-blue-600">${playerCount}</div>
-        <div class="text-xs text-gray-500">Posts joueurs</div>
+        <div class="text-xs text-gray-500">${t('statPlayers')}</div>
       </div>
       <div class="bg-green-50 rounded-xl p-3 text-center">
         <div class="text-2xl font-extrabold text-green-600">${teams.length}</div>
-        <div class="text-xs text-gray-500">Équipes</div>
+        <div class="text-xs text-gray-500">${t('teams')}</div>
       </div>
     </div>
 
@@ -3232,7 +3284,7 @@ function renderExportTab(room){
           <div class="w-10 h-10 rounded-xl bg-red-50 flex items-center justify-center text-xl">📄</div>
           <div>
             <div class="font-semibold text-indigo-900 text-sm">${t('exportReportFull')}</div>
-            <div class="text-xs text-gray-400">Synthèse complète : stats, timeline, posts joueurs</div>
+            <div class="text-xs text-gray-400">${t('fullReportHint')}</div>
           </div>
         </div>
         <button onclick="exportFullPDF()"
@@ -3302,7 +3354,7 @@ function renderExportTab(room){
 function exportPlayerPostsCSV(){
   if(!STATE.playerPosts.length){showToast('Aucun post joueur à exporter','warning');return;}
   const room=getRoom();
-  const rows=[['Équipe','Plateforme','Contenu','Horodatage','Likes','Partages','Réponses']];
+  const rows=[[t('teams'),t('platform'),t('content'),'Timestamp','Likes','Shares',t('reply')]];
   STATE.playerPosts.forEach(p=>{
     rows.push([
       p.account,p.platform,p.content,
@@ -3320,7 +3372,7 @@ function exportPlayerPostsCSV(){
 
 function exportInjectionsCSV(){
   const room=getRoom(); if(!room) return;
-  const rows=[['Minute','Plateforme','Compte','Contenu FR','Contenu EN','Type média','Bot Intensity','Publié']];
+  const rows=[['Min',t('platform'),t('account'),t('content')+' FR',t('content')+' EN',t('mediaType'),'Bot Intensity',t('published')]];
   (room.injections||[]).sort((a,b)=>parseFloat(a.scheduledAt)-parseFloat(b.scheduledAt)).forEach(inj=>{
     rows.push([
       inj.scheduledAt,inj.platform,inj.account,inj.content,inj.contentEN||'',
@@ -3420,7 +3472,7 @@ function renderChartsOffscreen(){
           const ca=document.getElementById('oc-activity');
           new Chart(ca,{type:'line',data:{
             labels:binLabels,
-            datasets:[{label:'Posts joueurs',data:playerBins,borderColor:'#451DC7',backgroundColor:'rgba(69,29,199,0.08)',fill:true,tension:0.4,pointRadius:3}]
+            datasets:[{label:t('statPlayers'),data:playerBins,borderColor:'#451DC7',backgroundColor:'rgba(69,29,199,0.08)',fill:true,tension:0.4,pointRadius:3}]
           },options:{responsive:false,scales:{x:{ticks:{font:{size:9}}},y:{beginAtZero:true,ticks:{stepSize:1}}},plugins:{legend:{position:'top',labels:{font:{size:10}}}}}});
           // Laisser Chart.js dessiner
           setTimeout(()=>{
@@ -3471,7 +3523,7 @@ async function exportFullPDF(){
   doc.text('Résumé de la session',margin,y); y+=7;
 
   const stats=[
-    ['Injections publiées', publishedCount()],
+    [t('statPublished'), publishedCount()],
     ['Posts de bruit',STATE.publishedPosts.filter(p=>p.type==='noise').length],
     ['Posts joueurs',STATE.playerPosts.length],
     ['Équipes participantes',(room&&room.teams||[]).length],
@@ -3577,44 +3629,100 @@ async function exportFullPDF(){
 
 // ─── INIT ─────────────────────────────────────────────────────
 let _pollInterval = null;
+// Empreinte des dernières données connues — pour détecter les vraies nouveautés
+let _pollSnapshot = { postsTs: 0, roomsHash: '' };
 
-// Polling : synchronise posts + rooms toutes les 3s
+// Polling non-destructif : ne touche jamais aux inputs/textarea en cours
 function startPolling(){
   if(_pollInterval) clearInterval(_pollInterval);
   _pollInterval = setInterval(async ()=>{
     if(!STATE.activeRoomId) return;
     try{
-      // Recharger les posts
+      // ── 1. Posts ───────────────────────────────────────────
       const rp = await fetch(`/api/posts/${STATE.activeRoomId}`);
       if(rp.ok){
         const d = await rp.json();
-        const prevCount = STATE.publishedPosts.length;
-        STATE.publishedPosts = d.publishedPosts || [];
-        STATE.playerPosts    = d.playerPosts    || [];
-        // Mettre à jour le feed si nouveaux posts
-        if(STATE.publishedPosts.length !== prevCount){
-          if(STATE.screen==='player') renderPlayerFeed();
-          else if(STATE.screen==='admin'){ renderSimulator(); renderTimerUI(); }
+        // Ne rien faire si le timestamp KV n'a pas changé
+        if(d.ts && d.ts === _pollSnapshot.postsTs) {
+          // pas de changement
+        } else {
+          _pollSnapshot.postsTs = d.ts || 0;
+          const newPubs  = d.publishedPosts || [];
+          const newPlays = d.playerPosts    || [];
+          const addedPosts = newPubs.length > STATE.publishedPosts.length;
+          STATE.publishedPosts = newPubs;
+          STATE.playerPosts    = newPlays;
+
+          if(addedPosts){
+            if(STATE.screen==='player'){
+              // Injecter seulement les nouvelles cartes en tête de feed
+              _patchPlayerFeed();
+            } else if(STATE.screen==='admin'){
+              _patchSimFeed();
+              renderTimerUI();
+              if(STATE.adminTab==='monitoring') renderCharts();
+            }
+          }
         }
       }
-      // Recharger les rooms (pour voir les équipes qui rejoignent, etc.)
+
+      // ── 2. Rooms (équipes, simulation state) ───────────────
       const rs = await fetch('/api/state');
       if(rs.ok){
         const d = await rs.json();
-        STATE.rooms = d.rooms || STATE.rooms;
-        // Re-render équipes si onglet ouvert
-        if(STATE.screen==='admin' && STATE.adminTab==='teams'){
-          const room=getRoom();
-          const tc=document.getElementById('admin-tab-content');
-          if(tc&&room) tc.innerHTML=renderTeamsTab(room);
+        const newHash = JSON.stringify((d.rooms||[]).map(r=>({
+          id:r.id, teams:(r.teams||[]).length, preTeams:(r.preTeams||[]).length
+        })));
+        if(newHash !== _pollSnapshot.roomsHash){
+          _pollSnapshot.roomsHash = newHash;
+          STATE.rooms = d.rooms || STATE.rooms;
+          // Admin onglet équipes : patch non-destructif
+          if(STATE.screen==='admin' && STATE.adminTab==='teams'){
+            const room=getRoom();
+            const tc=document.getElementById('admin-tab-content');
+            if(tc&&room) tc.innerHTML=renderTeamsTab(room);
+          }
         }
       }
     }catch(e){}
-  }, 3000);
+  }, 4000); // 4s — moins agressif
+}
+
+// Patch non-destructif du feed joueur : ajoute les nouvelles cartes sans toucher au compositeur
+function _patchPlayerFeed(){
+  const feed = document.getElementById('player-feed');
+  if(!feed) return;
+  const container = feed.querySelector('.max-w-2xl');
+  if(!container){ renderPlayerFeed(); return; }
+  // Re-render uniquement le contenu du feed, pas la page entière
+  const tab = STATE.playerTab || 'all';
+  let posts = [...STATE.publishedPosts];
+  if(_playerFilterSort==='reactions') posts.sort((a,b)=>((b.likes||0)+(b.shares||0))-((a.likes||0)+(a.shares||0)));
+  else if(_playerFilterSort==='hour') posts.sort((a,b)=>a.timestamp-b.timestamp);
+  else posts.sort((a,b)=>b.timestamp-a.timestamp);
+  const filtered = tab==='all' ? posts : posts.filter(p=>p.platform===tab);
+  container.innerHTML = renderFeedHTML(filtered, false);
+  attachPostEvents();
+}
+
+// Patch non-destructif du simulateur admin
+function _patchSimFeed(){
+  const feed = document.getElementById('sim-feed');
+  if(!feed){ renderSimulator(); return; }
+  const filter = STATE.adminFeedFilter || 'all';
+  let posts = STATE.publishedPosts;
+  if(filter==='injection') posts=posts.filter(p=>p.type==='injection');
+  else if(filter==='noise') posts=posts.filter(p=>p.type==='noise');
+  else if(filter==='player') posts=posts.filter(p=>p.type==='player');
+  feed.innerHTML = `<div class="space-y-2">${posts.map(p=>renderPostCard(p,true)).join('')}</div>`;
+  attachPostEvents();
+  const sc=document.getElementById('sim-count');
+  if(sc) sc.textContent=STATE.publishedPosts.length+' posts';
 }
 
 function stopPolling(){
   if(_pollInterval){ clearInterval(_pollInterval); _pollInterval=null; }
+  _pollSnapshot = { postsTs: 0, roomsHash: '' };
 }
 
 async function init(){

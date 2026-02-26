@@ -5,12 +5,5 @@
   "pages_build_output_dir": "./dist",
   "compatibility_flags": [
     "nodejs_compat"
-  ],
-  "kv_namespaces": [
-    {
-      "binding": "KV",
-      "id": "crisishub-kv-local",
-      "preview_id": "crisishub-kv-local"
-    }
   ]
 }
