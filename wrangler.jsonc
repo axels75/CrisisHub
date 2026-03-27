@@ -2,8 +2,14 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "crisis-hub",
   "compatibility_date": "2026-02-25",
-  "pages_build_output_dir": "./dist",
+  "pages_build_output_dir": "./public",
   "compatibility_flags": [
     "nodejs_compat"
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "KV",
+      "id": "ddb36aaf752b4a359d92dd9811d2dce0"
+    }
   ]
 }

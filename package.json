@@ -1,24 +1,17 @@
 {
-  "name": "webapp",
+  "name": "crisishub",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build && node scripts/patch-worker.js",
-    "preview": "wrangler pages dev",
-    "deploy": "npm run build && wrangler pages deploy",
+    "dev": "wrangler pages dev public --kv KV",
+    "build": "echo 'No build needed - static files in public/'",
+    "preview": "wrangler pages dev public",
+    "deploy": "wrangler pages deploy public --project-name crisis-hub",
     "cf-typegen": "wrangler types --env-interface CloudflareBindings"
   },
   "dependencies": {
-    "hono": "^4.12.9",
-    "lucide-react": "^0.575.0",
-    "xlsx": "^0.18.5"
+    "hono": "^4.12.9"
   },
   "devDependencies": {
-    "@hono/vite-build": "^1.2.0",
-    "@hono/vite-cloudflare-pages": "^0.4.3",
-    "@hono/vite-dev-server": "^0.18.2",
-    "terser": "^5.46.1",
-    "vite": "^6.3.5",
     "wrangler": "^4.4.0"
   }
 }
