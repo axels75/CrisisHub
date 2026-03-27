@@ -2,16 +2,18 @@
   "name": "crisishub",
   "type": "module",
   "scripts": {
-    "dev": "wrangler pages dev public --kv KV",
-    "build": "echo 'No build needed - static files in public/'",
-    "preview": "wrangler pages dev public",
-    "deploy": "wrangler pages deploy public --project-name crisis-hub",
+    "dev": "wrangler pages dev dist --kv KV --ip 0.0.0.0 --port 3000",
+    "build": "vite build && node scripts/patch-worker.js",
+    "preview": "wrangler pages dev dist",
+    "deploy": "npm run build && wrangler pages deploy dist --project-name crisis-hub",
     "cf-typegen": "wrangler types --env-interface CloudflareBindings"
   },
   "dependencies": {
     "hono": "^4.12.9"
   },
   "devDependencies": {
+    "@hono/vite-cloudflare-pages": "^0.4.2",
+    "vite": "^6.3.5",
     "wrangler": "^4.4.0"
   }
 }
