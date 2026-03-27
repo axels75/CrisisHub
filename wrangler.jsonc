@@ -5,11 +5,5 @@
   "pages_build_output_dir": "./dist",
   "compatibility_flags": [
     "nodejs_compat"
-  ],
-  "kv_namespaces": [
-    {
-      "binding": "KV",
-      "id": "ddb36aaf752b4a359d92dd9811d2dce0"
-    }
   ]
 }

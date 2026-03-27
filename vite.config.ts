@@ -4,7 +4,12 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [pages()],
   build: {
-    target: 'es2022',
-    minify: false,
+    minify: 'terser',
+    terserOptions: {
+      compress: {
+        passes: 1,
+      },
+      mangle: false,
+    },
   },
 })
